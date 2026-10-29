@@ -1,0 +1,45 @@
+{
+ "_comment": "css configuration. XL300_NODE, XL300_NODE_AGENT, XL300_ROLE_SOURCE and CSS_LATCH_FILE override node, node_agent, role_source and latch_file. Timers are the SAD Table 4 defaults (SI seconds) until Systems Engineering baselines them (README AS-CSS-nn); the TMS replaces them at mission load through xl300/tms/comms_schedule.",
+ "config_version": "0.1.0",
+ "node": "css_a",
+ "node_agent": "node_agent_a",
+ "role_source": "node_agent",
+ "log_level": "info",
+ "latch_file": "/var/lib/xl300/css/override_latch.json",
+ "control_period_ms": 100,
+ "context_stale_ms": 3500,
+ "channel_stale_ms": 3500,
+ "ses_stale_ms": 2000,
+ "startup_grace_ms": 10000,
+ "reassembly_timeout_ms": 30000,
+ "queue_capacity_bytes": 262144,
+ "p3_any_segment": false,
+ "ethernet_bypass": false,
+ "node_id": 1,
+ "roc_id": 100,
+ "acoustic_address": 0,
+ "timers": {
+  "t_hb_s": 300, "t_ack_s": 30, "n_retry": 3, "t_fb_s": 120, "t_loc_1_s": 1800, "t_loc_2_s": 7200, "t_safe_loiter_s": 1800,
+  "t_emergency_repeat_s": 30, "t_activation_s": 30, "t_ses_response_s": 10, "t_stable_s": 60, "n_recovery": 3, "reestablish_interval_s": 60
+ },
+ "thresholds": {"degraded_quality": 0.4, "unavailable_quality": 0.1, "max_latency_ms": 5000, "degraded_loss_pct": 20, "unavailable_loss_pct": 80},
+ "policy": {
+  "harbour": ["WIFI", "MESH", "ETHERNET"],
+  "surface_transit": ["SATCOM", "MESH"],
+  "submerged": ["ACOUSTIC_1", "ACOUSTIC_2"],
+  "covert": [],
+  "popup": ["SATCOM"],
+  "recovery": ["SATCOM", "MESH", "WIFI", "CELLULAR_4G"]
+ },
+ "emergency_set": {"surfaced": ["SATCOM", "RF_LOS", "CELLULAR_4G", "WIFI"], "submerged": ["ACOUSTIC_1", "ACOUSTIC_2"]},
+ "mtu": {"SATCOM": 256, "RF_LOS": 1400, "WIFI": 1400, "CELLULAR_4G": 1400, "MESH": 1400, "ETHERNET": 1400, "ACOUSTIC_1": 900, "ACOUSTIC_2": 900},
+ "acoustic_slots": [{"use": "POSITIONING", "duration_ms": 2000}, {"use": "MESSAGING", "duration_ms": 2000}, {"use": "IDLE", "duration_ms": 1000}],
+ "drivers": {
+  "backend": "sim",
+  "control_file": "/tmp/css_sim.json",
+  "roc_answers": true,
+  "roc_ack": true,
+  "acoustic_loopback": true,
+  "channels": {"SATCOM": {"up": true, "quality": 0.9}, "RF_LOS": {"up": true}, "WIFI": {"up": true}, "CELLULAR_4G": {"up": true}, "MESH": {"up": true}, "ETHERNET": {"up": true}}
+ }
+}

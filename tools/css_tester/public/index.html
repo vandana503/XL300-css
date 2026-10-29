@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>css tester</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>css tester <small>bench tool, not deployable</small> <a class="help" href="guide.html" target="_blank" rel="noopener" title="Open the usage guide in a new tab">Help</a></h1>
+  <div id="top">
+    <span class="chip" id="c-tester">tester ?</span>
+    <span class="chip" id="c-css">css ?</span>
+    <span class="chip" id="c-stage">stage ?</span>
+    <span class="chip" id="c-mode">mode ?</span>
+    <span class="chip" id="c-active">no channel</span>
+    <span class="chip" id="c-ov">no override</span>
+    <span class="chip" id="c-trig">no trigger</span>
+  </div>
+</header>
+<main>
+<section class="col" id="controls">
+  <div class="card">
+    <h2>TMS mission context <small>xl300/tms/mission_context</small></h2>
+    <div class="grid2">
+      <label>Segment <select id="m-seg">
+        <option value="1">OM_1 harbour</option><option value="2" selected>OM_2 surface transit</option><option value="3">OM_3 submerged transit</option>
+        <option value="8">OM_8 station keeping</option><option value="9">OM_9 pop-up window</option><option value="10">OM_10 recovery</option><option value="13">OM_13 standby</option></select></label>
+      <label>Discretion <select id="m-disc"><option>OPEN</option><option>REDUCED</option><option>COVERT</option></select></label>
+    </div>
+    <div class="row">
+      <label class="checks"><input type="checkbox" id="m-exp" checked> COMM_EXPECTED</label>
+      <label class="checks"><input type="checkbox" id="m-valid" checked> expectation valid</label>
+      <label class="checks"><input type="checkbox" id="m-feed" checked> publish</label>
+      <button id="m-apply">Apply</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Channels and ROC <small>simulation file of css</small></h2>
+    <div class="row" id="ch-rows"></div>
+    <div class="row">
+      <label class="checks"><input type="checkbox" id="r-ans" checked> ROC answers heartbeats</label>
+      <label class="checks"><input type="checkbox" id="r-ack" checked> ROC acknowledges data</label>
+      <button id="r-apply">Apply</button>
+    </div>
+    <div class="row">
+      <label>Uplink text <input id="u-text" value="abort"></label>
+      <label>Class <select id="u-prio"><option value="0">P0</option><option value="1" selected>P1</option><option value="2">P2</option></select></label>
+      <label>Channel <select id="u-chan"></select></label>
+      <button id="u-send">Send uplink from the ROC</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Messages from the TMS <small>xl300/tms/comms_request</small></h2>
+    <div class="row">
+      <label>Id <input id="s-id" type="number" value="1" min="1"></label>
+      <label>Class <select id="s-prio"><option value="0">P0</option><option value="1" selected>P1</option><option value="2">P2</option><option value="3">P3</option></select></label>
+      <label>Bytes <input id="s-size" type="number" value="40"></label>
+      <label class="checks"><input type="checkbox" id="s-ack" checked> acknowledged</label>
+      <button id="s-send">Send</button>
+    </div>
+    <div class="row"><label>Pop-up window s <input id="p-dur" type="number" value="30"></label><button id="p-open">Open pop-up (PC command)</button><button id="p-close">Close</button></div>
+  </div>
+  <div class="card">
+    <h2>Platform Controller <small>xl300/pcs/recovery_status</small></h2>
+    <div class="grid2">
+      <label>Safe loiter <select id="pc-loiter"><option>NOT_STARTED</option><option>ACTIVE</option><option>COMPLETED</option><option>ABORTED</option></select></label>
+      <label>Loiter duration s <input id="pc-delay" type="number" value="5"></label>
+    </div>
+    <div class="row">
+      <label class="checks"><input type="checkbox" id="pc-auto" checked> follow LOC-T2 / T3 (model)</label>
+      <label class="checks"><input type="checkbox" id="pc-surf"> surfaced</label>
+      <label class="checks"><input type="checkbox" id="pc-done"> recovery complete</label>
+      <label class="checks"><input type="checkbox" id="pc-feed" checked> publish</label>
+      <button id="pc-apply">Apply</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>SES <small>xl300/ses/override, state</small></h2>
+    <div class="row">
+      <label class="checks"><input type="checkbox" id="se-auto" checked> decide on LOC_T3_TRIGGER (model)</label>
+      <label>after s <input id="se-delay" type="number" value="2"></label>
+      <label class="checks"><input type="checkbox" id="se-feed" checked> publish</label>
+      <button id="se-apply">Apply</button>
+    </div>
+    <div class="row">
+      <label>Cause <select id="se-cause"><option>SES-NAV-INVALID</option><option>SES-WATER-INGRESS</option><option>SES-ENERGY-EMRG</option><option>SES-LOC-T3</option></select></label>
+      <button class="danger" id="se-assert">Assert override</button><button id="se-release">Release (authenticated)</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Navigation and timing</h2>
+    <div class="row">
+      <label>Lat <input id="n-lat" type="number" value="13.2" step="0.1"></label><label>Lon <input id="n-lon" type="number" value="80.3" step="0.1"></label>
+      <label class="checks"><input type="checkbox" id="n-valid" checked> position valid</label><button id="n-apply">Apply</button>
+    </div>
+    <div class="row">
+      <button id="t-fast" title="T_HB 5 s, T_ACK 2 s, T_FB 4 s, T_LOC_1 20 s, T_LOC_2 60 s, 2 retries">Bench timers (LoC in 20 s / 60 s)</button>
+      <button id="t-sad" title="SAD defaults T_LOC_1 30 min, T_LOC_2 2 h">SAD timers</button>
+      <button id="t-bad" title="T_LOC_2 below T_LOC_1: refused by css">Invalid schedule</button>
+    </div>
+  </div>
+</section>
+<section class="col" id="outputs">
+  <div class="card">
+    <h2>Supervision <small>xl300/comms/supervision_state, traffic_permit</small></h2>
+    <table>
+      <tr><td>Stage / cause</td><td id="o-stage">-</td></tr>
+      <tr><td>Mode</td><td id="o-mode">-</td></tr>
+      <tr><td>Since last contact / in stage</td><td id="o-since">-</td></tr>
+      <tr><td>COMM_EXPECTED / trigger sent / acknowledged</td><td id="o-flags">-</td></tr>
+      <tr><td>TX permit P0 P1 P2 P3</td><td id="o-tx">-</td></tr>
+      <tr><td>RX permit P0 P1 P2 P3 / writer</td><td id="o-rx">-</td></tr>
+      <tr><td>Queue depth P0..P3 / bytes</td><td id="o-q">-</td></tr>
+      <tr><td>Health</td><td id="o-health">-</td></tr>
+      <tr><td>Override confirmation</td><td id="o-conf">-</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h2>Channels <small>xl300/comms/channel_state, active_channels</small></h2>
+    <table><thead><tr><th>Channel</th><th>Availability</th><th>Powered</th><th>Quality</th></tr></thead><tbody id="o-ch"></tbody></table>
+    <div class="hint" id="o-active">-</div>
+  </div>
+  <div class="card">
+    <h2>Acoustic schedule and transmissions <small>xl300/comms/acoustic_schedule, acoustic_tx</small></h2>
+    <div class="hint" id="o-sched">-</div>
+    <div id="o-atx" class="log"></div>
+  </div>
+  <div class="card"><h2>Message delivery <small>xl300/comms/message_delivery</small></h2><div id="o-del" class="log"></div></div>
+  <div class="card"><h2>Uplink to the TMS <small>xl300/comms/uplink</small></h2><div id="o-up" class="log"></div></div>
+  <div class="card"><h2>Events and power requests <small>xl300/comms/event, power_request</small></h2><div id="o-ev" class="log"></div></div>
+  <div class="card"><h2>Commands sent</h2><div id="cmds" class="log"></div></div>
+  <div class="card"><h2>Raw state</h2><pre id="raw" class="raw">waiting for the tester...</pre></div>
+</section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

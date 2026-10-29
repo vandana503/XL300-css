@@ -1,0 +1,41 @@
+{
+  // css development container. Open the css folder in VS Code -> "Reopen in Container".
+  // Only this repository is mounted (default /workspaces/css). The data contract and xl300-common come
+  // installed in the SDK image as CMake packages; the image tag <contract version>-<SDK build number>
+  // (e.g. 3.1.0-1, see the xl300-sdk README "Tag scheme") pins the exact SDK this adaptor is built against
+  // (move to a newer SDK = change the tag here).
+  "name": "css",
+  "image": "ghcr.io/lnt-pes-ums/xl300-sdk:3.9.4-1",
+  "runArgs": [
+    // Host networking: DDS discovery behaves like a real node, so css sees the subsystems (and HILs.exe through them)
+    // running in other containers or devcontainers on the same host.
+    "--network=host",
+    "--name", "css-dev"
+  ],
+  "remoteEnv": {
+    // XL300_QOS_FILE (contract QoS profiles) is set by the SDK image: /opt/xl300-sdk/share/xl300_dds_v3/qos/.
+    // Laboratory / test traffic uses domain 90 or above, never the vehicle domain 10 (SYSA SR-04).
+    // Other tools on the bench (e.g. a data-bus viewer) must use the same domain.
+    "XL300_DOMAIN_ID": "90",
+    // No node agent on the bench: the adaptor behaves as ACTIVE. Use node_agent with a running agent.
+    "XL300_ROLE_SOURCE": "fixed_active",
+    // Configuration used when css is started without an argument (e.g. the CMake status-bar Run / Debug
+    // buttons); the deployment default /opt/xl300/etc/css.json does not exist in the devcontainer.
+    "CSS_CONFIG": "${containerWorkspaceFolder}/config/css.json",
+    "FASTDDS_BUILTIN_TRANSPORTS": "UDPv4"
+  },
+  "postCreateCommand": "cat /opt/xl300-sdk/versions.txt && echo 'css devcontainer ready: Ctrl+Shift+B builds; run the tasks of .vscode/tasks.json (Unit tests, Run, Container tests)'",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-vscode.cpptools",
+        "ms-vscode.cmake-tools",
+        "twxs.cmake",
+        "anthropic.claude-code"
+      ],
+      "settings": {
+        "cmake.configureOnOpen": true
+      }
+    }
+  }
+}

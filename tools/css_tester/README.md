@@ -1,0 +1,55 @@
+# css tester
+
+_Created: 29 Oct 2026 · Created By: USW_
+
+Bench tool, **not deployable**. It stands in for everything the CSS reads, so that css can be exercised standalone and driven by hand from a
+browser, before the TMS, the Platform Controller, the SES and the channel devices exist.
+
+| Role played | How |
+|---|---|
+| TMS | `tms/mission_context` (segment, COMM_EXPECTED with validity, discretion), `tms/comms_request` (message of a class, with or without acknowledgement), `tms/comms_schedule` (LoC timing: bench timers, SAD timers, an invalid record) |
+| Platform Controller | `pcs/recovery_status` (safe loiter, surfaced, recovery complete; a model follows LOC-T2 / T3 and completes the loiter after a delay), `pcs/comms_command` (pop-up window) |
+| SES | `ses/override` and `ses/state` at 10 Hz from `ses_a`; a model decides on `comms/loc_trigger` (asserts SES-LOC-T3 after a delay and acknowledges the trigger); manual assert with a chosen cause, and release |
+| Navigation | `nss/state` (position and its validity, for the emergency payload) |
+| Channels and ROC | the simulation file of css (`/tmp/css_sim.json`, `CSS_SIM_FILE`): per channel up / down, quality, latency, loss; the ROC answers heartbeats and acknowledgements or stays silent; uplink data from the ROC |
+
+The page shows what css publishes: LoC stage and cause, mode, supervision clock, traffic permit, queue, health, LOC_T3_TRIGGER, the override
+confirmation, the channels with availability, the active channels, the acoustic schedule and transmissions, message delivery, uplink, events and power requests.
+
+## Run
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\css_tester\run_tester.ps1          # css + tester in one container
+powershell -ExecutionPolicy Bypass -File tools\css_tester\run_tester.ps1 -NoCss   # css runs elsewhere on the same domain
+```
+Browser: http://localhost:8098 (`-Port`). Domain 90 by default (bench, never the vehicle domain 10). Help: the Help button of the page (`public/guide.html`).
+css and the tester must share the simulation file (same container, or the same `CSS_SIM_FILE` / `drivers.control_file`).
+
+## Typical session
+1. Start. Chips: `css publishing`, `stage NOMINAL`, `CM_2_SURFACE_TRANSIT`, `SATCOM`.
+2. "Bench timers": T_LOC_1 20 s, T_LOC_2 60 s, T_HB 5 s. Send an acknowledged message: QUEUED, AWAITING_ACK, DELIVERED.
+3. Untick "SATCOM up": MESH takes over (events CHANNEL_SWITCH, SATCOM-FAIL).
+4. Untick "ROC answers heartbeats": after 20 s LOC-T1 (TX {P0,P1}), after 60 s LOC-T2 (TX {P0}); the PC model completes the loiter, css enters LOC-T3 and sends
+   LOC_T3_TRIGGER; the SES model asserts after 2 s: the override takes the channel selection (SATCOM, RF, 4G, Wi-Fi), permit {P0} written by the SES adapter,
+   confirmation ALL_CHANNELS_P0. Tick "surfaced" in the Platform Controller card first, otherwise the submerged emergency set (acoustic) is used.
+5. Tick "ROC answers heartbeats": the supervision recovers (COMM_RESTORED), the permit stays {P0}. "Release" clears the override (RELEASED).
+6. Segment OM_3 (submerged): acoustic A, frames only in the messaging slot; discretion COVERT: no channel, no transmission.
+
+## Protocol (JSON lines on the tester's stdin; the page posts the same objects to `POST /api/cmd`)
+| `cmd` | Fields |
+|---|---|
+| `mission` | `segment` 0..13 (OM_n); `comm_expected`; `valid` (validity of the expectation); `discretion` OPEN, REDUCED, COVERT; `feed` |
+| `pcs` | `safe_loiter` NOT_STARTED, ACTIVE, COMPLETED, ABORTED; `surfaced`; `recovery_complete`; `auto` (loiter model); `loiter_s`; `feed` |
+| `ses` | `state` ASSERTED (with `cause`) or NOT_ASSERTED; `auto` (decision model); `delay_s`; `feed` |
+| `nav` | `lat`, `lon`, `valid` |
+| `schedule` | `t_hb_s`, `t_ack_s`, `t_fb_s`, `t_loc_1_s`, `t_loc_2_s`, `t_safe_loiter_s`, `t_emergency_repeat_s`, `n_retry`, `version`, `valid` |
+| `send` | `id`, `priority` 0..3, `size` bytes, `ack`, `window_start_us`, `window_end_us` |
+| `popup` | `duration_s`; `close` |
+| `sim` | `channel` + `up`, `quality`, `latency_ms`, `loss_pct`; `roc_answers`; `roc_ack`; `uplink` {`text`, `priority`, `channel`, `ack`} |
+
+Output on stdout: `{"type":"state", "t", "css_alive", "supervision", "permit", "channels", "active", "pipeline", "trigger", "schedules", "confirm", "health", "deliveries", "uplinks", "events", "powers", "acoustic_tx", "inputs", "commands"}` at 5 Hz.
+`selftest.sh` runs a scripted session and checks the state lines (TC-CSS-L-nn, see docs/TEST_CASES.md).
+
+## Limits
+- One stimulus source per topic: do not run the tester next to another TMS, PC or SES emulation on the same domain.
+- An unauthenticated assertion cannot be sent from the tester (the writer is always `ses_a`); it is covered by the unit tests.
+- The channels, the ROC and the SES decision are stimuli with the documented behaviour, not vehicle data.
