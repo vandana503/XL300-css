@@ -1,0 +1,21 @@
+# build and test output (regenerated)
+build/
+build-*/
+cmake-build-*/
+tests/results/
+results/
+__pycache__/
+*.pyc
+*.o
+*.a
+*.log
+!docs/**/*.log
+.vs/
+.idea/
+*.swp
+# local images / packages are published through the registry, never committed
+*.tar
+*.tar.gz
+*.zip
+# bench tool build output
+tools/*/build/
