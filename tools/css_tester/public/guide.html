@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>css tester - guide</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main style="display:block;max-width:900px;margin:0 auto;padding:16px">
+<h1>css tester - guide</h1>
+<p>The tester plays everything the Communication Subsystem reads: the TMS, the Platform Controller, the SES and the navigation, and it controls the simulated channels and the ROC of css. The right-hand column shows what css publishes.</p>
+<h2>Controls</h2>
+<table>
+<tr><th>Card</th><th>What it does</th></tr>
+<tr><td>TMS mission context</td><td>Operational segment (selects the channel policy), COMM_EXPECTED (holds the LoC clock when unticked; an invalid expectation counts as TRUE), discretion (COVERT: silent).</td></tr>
+<tr><td>Channels and ROC</td><td>Switch each channel up or down. "ROC answers heartbeats" off stops the exchanges: the LoC clock runs. "ROC acknowledges data" off makes acknowledged messages retry and fail. "Send uplink" injects data from the ROC.</td></tr>
+<tr><td>Messages from the TMS</td><td>Send a message of class P0..P3, optionally acknowledged. Open a pop-up window as the Platform Controller would.</td></tr>
+<tr><td>Platform Controller</td><td>Recovery status. With the model on, the safe loiter becomes ACTIVE at LOC-T2 and COMPLETED after the loiter duration: that is what lets css enter LOC-T3. "surfaced" selects the surfaced emergency set.</td></tr>
+<tr><td>SES</td><td>With the model on, the SES asserts SES-LOC-T3 some seconds after LOC_T3_TRIGGER and acknowledges it. Or assert an override with a cause by hand, and release it (authenticated release).</td></tr>
+<tr><td>Navigation and timing</td><td>Position for the emergency payload. "Bench timers" sets T_LOC_1 = 20 s and T_LOC_2 = 60 s so that the stages run in a minute; "Invalid schedule" is refused and reported as TIMING_CONFIG_INVALID.</td></tr>
+</table>
+<h2>What to look at</h2>
+<ul>
+<li><b>Chips</b>: css alive, LoC stage, mode, active channels, override, trigger.</li>
+<li><b>Supervision</b>: stage and cause, time since the last contact, TX / RX permit by class, queue per class.</li>
+<li><b>Channels</b>: availability (UNKNOWN is never treated as AVAILABLE), power, quality; the acoustic schedule and the frames sent (only in messaging slots).</li>
+<li><b>Events</b>: LOC-T1 / T2 / T3, CHANNEL_SWITCH, MSG_DELIVERY_FAILED, SES_OVERRIDE_ASSERTED, COMM_RESTORED, SES_LINK_FAULT, power requests to the Platform Controller.</li>
+</ul>
+<p>The protocol of the commands is in <code>tools/css_tester/README.md</code>.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,73 @@
+cmake_minimum_required(VERSION 3.20)
+project(css VERSION 0.1.0 LANGUAGES CXX)
+# css - XL300 Communication Subsystem on contract xl300-dds-v3 (UMS-SAD-003 R00 V10, UMS-SD-003, XL300-BLD-001, SRS-COM-*).
+# Targets:
+#   css_core   packet pipeline, LoC supervision, channel manager, SES adapter (no DDS, no clock, no threads)
+#   css_io     contract mapping, JSON configuration, override latch store, simulated channel drivers and ROC
+#   css        the replicated DDS application (css_a / css_b / css_c, Tier A)
+#   tests      css_core_test, css_io_test
+# Self-contained (SYSA SR-11): builds against the installed SDK packages.
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+set(XL300_CONTRACT_SOURCE_DIR "" CACHE PATH "Optional local xl300-dds-v3 checkout (default: installed xl300_dds_v3 package)")
+set(XL300_COMMON_SOURCE_DIR "" CACHE PATH "Optional local xl300-common checkout (default: installed xl300_common package)")
+if(XL300_CONTRACT_SOURCE_DIR)
+  add_subdirectory(${XL300_CONTRACT_SOURCE_DIR} xl300-dds-v3)
+  set(XL300_CONTRACT_FROM "local checkout ${XL300_CONTRACT_SOURCE_DIR}")
+else()
+  find_package(xl300_dds_v3 3.6 REQUIRED)
+  set(XL300_CONTRACT_FROM "package ${xl300_dds_v3_VERSION} (${xl300_dds_v3_DIR})")
+endif()
+if(XL300_COMMON_SOURCE_DIR)
+  add_subdirectory(${XL300_COMMON_SOURCE_DIR} xl300-common)
+else()
+  find_package(xl300_common 0.2.5 REQUIRED)
+endif()
+message(STATUS "${PROJECT_NAME}: contract from ${XL300_CONTRACT_FROM}")
+find_package(Threads REQUIRED)
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                OUTPUT_VARIABLE BUILD_HASH OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT BUILD_HASH)
+  set(BUILD_HASH "nogit")
+endif()
+
+add_library(css_core STATIC src/core/Types.cpp src/core/Pipeline.cpp src/core/CssCore.cpp)
+target_include_directories(css_core PUBLIC src src/core)
+target_compile_options(css_core PRIVATE -Wall -Wextra)
+
+add_library(css_io STATIC src/io/Mapping.cpp src/io/ConfigLoad.cpp src/io/LatchStore.cpp src/io/SimChannels.cpp)
+target_include_directories(css_io PUBLIC src src/io)
+target_link_libraries(css_io PUBLIC css_core xl300::xl300_common Threads::Threads)
+target_compile_options(css_io PRIVATE -Wall -Wextra)
+
+add_executable(css src/main.cpp src/CssApp.cpp)
+target_include_directories(css PRIVATE src)
+target_link_libraries(css PRIVATE css_io)
+target_compile_definitions(css PRIVATE CSS_VERSION="${PROJECT_VERSION}" XL300_BUILD_HASH="${BUILD_HASH}")
+target_compile_options(css PRIVATE -Wall -Wextra)
+add_custom_command(TARGET css POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy ${XL300_QOS_PROFILES} $<TARGET_FILE_DIR:css>)
+install(TARGETS css DESTINATION /opt/xl300/bin)
+install(FILES config/css.json ${XL300_QOS_PROFILES} DESTINATION /opt/xl300/etc)
+
+# ---- tests ----
+enable_testing()
+add_executable(css_core_test tests/css_core_test.cpp)
+target_link_libraries(css_core_test PRIVATE css_core)
+target_compile_options(css_core_test PRIVATE -Wall -Wextra)
+add_test(NAME css_core_test COMMAND css_core_test)
+add_executable(css_io_test tests/css_io_test.cpp)
+target_link_libraries(css_io_test PRIVATE css_io)
+target_compile_definitions(css_io_test PRIVATE CSS_CONFIG_PATH="${CMAKE_CURRENT_SOURCE_DIR}/config/css.json")
+target_compile_options(css_io_test PRIVATE -Wall -Wextra)
+add_test(NAME css_io_test COMMAND css_io_test)
+
+# ---- bench tool (not deployable): plays the TMS, the PC, the SES, the navigation and the channels around css, see tools/css_tester/README.md
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/css_tester/css_tester.cpp)
+  add_executable(css_tester tools/css_tester/css_tester.cpp)
+  target_link_libraries(css_tester PRIVATE css_io)
+  target_compile_options(css_tester PRIVATE -Wall -Wextra)
+  add_custom_command(TARGET css_tester POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy ${XL300_QOS_PROFILES} $<TARGET_FILE_DIR:css_tester>)
+endif()

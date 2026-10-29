@@ -1,0 +1,67 @@
+// Tasks for the css devcontainer. Environment (XL300_QOS_FILE from the SDK image, XL300_DOMAIN_ID=90, XL300_ROLE_SOURCE=fixed_active, CSS_CONFIG) comes from .devcontainer/devcontainer.json.
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build",
+            "type": "shell",
+            "command": "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && cmake --build build -j",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": [
+                "$gcc"
+            ]
+        },
+        {
+            "label": "Clean",
+            "type": "shell",
+            "command": "rm -rf build && echo 'build/ removed'",
+            "problemMatcher": []
+        },
+        {
+            "label": "Clean and Build",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "Clean",
+                "Build"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Unit tests (css_core_test scenarios, css_io_test mapping)",
+            "type": "shell",
+            "command": "./build/css_core_test && ./build/css_io_test",
+            "problemMatcher": [],
+            "dependsOn": "Build"
+        },
+        {
+            "label": "Run css",
+            "type": "shell",
+            "command": "./build/css config/css.json",
+            "problemMatcher": [],
+            "dependsOn": "Build"
+        },
+        {
+            "label": "Run css_tester page (css runs elsewhere, e.g. the Run css task; http://localhost:8098)",
+            "type": "shell",
+            "command": "python3 tools/css_tester/server.py --tester ./build/css_tester --port 8098",
+            "problemMatcher": [],
+            "dependsOn": "Build"
+        },
+        {
+            "label": "Self test (css + css_tester, scripted session on domain 118, about 2 min)",
+            "type": "shell",
+            "command": "bash tools/css_tester/selftest.sh",
+            "problemMatcher": [],
+            "dependsOn": "Build"
+        },
+        {
+            "label": "Container tests (core, mapping)",
+            "type": "shell",
+            "command": "OUT=${workspaceFolder}/tests/results bash tests/run_tests.sh",
+            "problemMatcher": []
+        }
+    ]
+}
