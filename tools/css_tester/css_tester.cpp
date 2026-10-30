@@ -19,6 +19,7 @@
 #include <map>
 #include <mutex>
 #include <nlohmann/json.hpp>
+#include <set>
 #include <thread>
 
 using json = nlohmann::json;
@@ -125,6 +126,20 @@ int main(int, char **)
     bool navValid = true;
     double lat = 13.2, lon = 80.3;
     bool locTriggerActive = false;
+    // TMS model: answers the commands of the ROC (CMD_RESULT in a comms_request) and feeds the reports the MAVLink gateway translates
+    bool tmsAuto = true, statusFeed = false, healthFeed = false;
+    std::set<std::string> refuse;
+    uint32_t nextReport = 5000;
+    auto report = [&](const json &j, int prio, bool ack = false) {
+        x::tms::CommsRequest r;
+        r.message_id(nextReport++);
+        r.priority(static_cast<x::MessagePriority>(prio));
+        r.destination("ROC");
+        r.acknowledged(ack);
+        const std::string s = j.dump();
+        r.payload(std::vector<uint8_t>(s.begin(), s.end()));
+        requestW.publish(r, xl300::common::utcNowUs());
+    };
     // simulation file of css (channels and ROC)
     const char *simEnv = std::getenv("CSS_SIM_FILE");
     const std::string simFile = simEnv ? simEnv : "/tmp/css_sim.json";
@@ -243,6 +258,21 @@ int main(int, char **)
             requestW.publish(r, xl300::common::utcNowUs());
             logCmd("send " + std::to_string(c.value("id", 1u)) + " P" + std::to_string(c.value("priority", 1)));
         }
+        else if (cmd == "tms")
+        {
+            tmsAuto = c.value("auto", tmsAuto);
+            statusFeed = c.value("status_feed", statusFeed);
+            healthFeed = c.value("health_feed", healthFeed);
+            if (c.contains("refuse"))
+            {
+                refuse.clear();
+                for (const auto &r : c["refuse"])
+                    refuse.insert(r.get<std::string>());
+            }
+            if (c.contains("report"))
+                report(c["report"], c.value("priority", 1), c.value("ack", false));
+            logCmd("tms " + c.dump());
+        }
         else if (cmd == "popup")
         {
             x::pcs::CommsPostureCommand p;
@@ -318,8 +348,13 @@ int main(int, char **)
                               {"channel", name(kChannel, static_cast<int>(s.channel()))}, {"retry", s.retry_count()}}, 30);
         });
         drain<x::comms::UplinkMessage>(rUplink, [&](const auto &s) {
+            const std::string text(s.payload().begin(), s.payload().end());
+            const json cmdj = json::parse(text, nullptr, false);
+            const std::string cmdName = cmdj.is_object() ? cmdj.value("cmd", std::string()) : std::string();
             keep(uplinks, {{"id", s.message_id()}, {"priority", name(kPrio, static_cast<int>(s.priority()))}, {"channel", name(kChannel, static_cast<int>(s.channel()))},
-                           {"bytes", s.payload().size()}, {"authenticated", s.authenticated()}}, 20);
+                           {"bytes", s.payload().size()}, {"authenticated", s.authenticated()}, {"cmd", cmdName}, {"text", text.substr(0, 160)}}, 30);
+            if (tmsAuto && !cmdName.empty() && s.authenticated())
+                report({{"t", "CMD_RESULT"}, {"cmd", cmdName}, {"result", refuse.count(cmdName) ? "REFUSED" : "ACCEPTED"}, {"detail", ""}, {"msg", s.message_id()}}, 1);
         });
         drain<x::comms::PipelineStatus>(rPipeline, [&](const auto &s) {
             pipeline = {{"depth", json(std::vector<uint32_t>(s.queue_depth().begin(), s.queue_depth().end()))},
@@ -425,6 +460,13 @@ int main(int, char **)
         if (nowMs >= nextSlow)
         {
             nextSlow = nowMs + 1000;
+            if (statusFeed)
+                report({{"t", "STATUS"}, {"mission", "BENCH"}, {"phase", "TRANSIT"}, {"wp", 2}, {"lat", lat}, {"lon", lon}, {"depth", 12.5}, {"soc", 80.0}, {"nav", "NORMAL"}}, 2);
+            if (healthFeed)
+            {
+                report({{"t", "HEALTH"}, {"ins", 1}, {"ctd", 1}, {"svp", 1}, {"fls", 0}}, 2);
+                report({{"t", "PROPULSION"}, {"thruster1", 1}, {"thruster2", 1}, {"fin1", 1}, {"propeller", 1}}, 2);
+            }
             if (feedMission)
             {
                 x::tms::MissionContext m;
@@ -458,7 +500,8 @@ int main(int, char **)
             json watch = {{"segment", segment}, {"comm_expected", commExpected}, {"expected_valid", expectedValid}, {"discretion", discretion}, {"feed_mission", feedMission},
                           {"safe_loiter", safeLoiter}, {"surfaced", surfaced}, {"recovery_complete", recoveryComplete}, {"pcs_auto", pcsAuto}, {"loiter_s", loiterDelayS},
                           {"ses_state", sesState}, {"ses_id", sesId}, {"ses_causes", sesCauses}, {"ses_auto", sesAuto}, {"ses_feed", sesFeed}, {"ses_delay_s", sesDelayS},
-                          {"nav_valid", navValid}, {"lat", lat}, {"lon", lon}, {"sim", sim}};
+                          {"nav_valid", navValid}, {"lat", lat}, {"lon", lon}, {"sim", sim},
+                          {"tms_auto", tmsAuto}, {"status_feed", statusFeed}, {"health_feed", healthFeed}, {"refuse", json(std::vector<std::string>(refuse.begin(), refuse.end()))}};
             const json o = {{"type", "state"}, {"t", tSec}, {"css_alive", cssAlive}, {"supervision", sup}, {"permit", permit}, {"channels", channels}, {"active", active},
                             {"pipeline", pipeline}, {"trigger", trigger}, {"schedules", schedules}, {"confirm", confirm}, {"health", health}, {"deliveries", deliveries},
                             {"uplinks", uplinks}, {"events", events}, {"powers", powers}, {"acoustic_tx", acousticTx}, {"inputs", watch}, {"commands", cmds}};

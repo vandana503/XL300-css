@@ -32,7 +32,7 @@ To run a task: **Ctrl+Shift+P** -> `Tasks: Run Task` -> pick the label. The defa
 | `Build` | CMake configure into `build/` (Debug, Ninja, compile commands) and build | Default build, Ctrl+Shift+B |
 | `Clean` | removes `build/` | Start again from nothing |
 | `Clean and Build` | `Clean`, then `Build` | After a CMake change |
-| `Unit tests (css_core_test scenarios, css_io_test mapping)` | `./build/css_core_test` and `./build/css_io_test` | Quick check of the decision logic and the mapping, no bus. Depends on `Build`. |
+| `Unit tests (css_core_test scenarios, css_mav_test MAVLink link, css_io_test mapping)` | `./build/css_core_test` and `./build/css_io_test` | Quick check of the decision logic and the mapping, no bus. Depends on `Build`. |
 | `Run css` | `./build/css config/css.json` | Run the supervisor on the bench domain. Stop with Ctrl+C. Depends on `Build`. |
 | `Run css_tester page (css runs elsewhere, e.g. the Run css task; http://localhost:8098)` | `server.py` with the tester on port 8098 | Browser page to play the TMS, the Platform Controller, the SES and the navigation, and to control the simulated channels and ROC, against a running css. Depends on `Build`. |
 | `Self test (css + css_tester, scripted session on domain 118, about 3 min)` | `tools/css_tester/selftest.sh` | Closed loop over the bus: css and the tester in one container, a scripted session with checks on the state lines. Depends on `Build`. |

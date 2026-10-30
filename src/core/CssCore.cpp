@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 
 namespace css {
 
@@ -35,6 +36,15 @@ CssCore::CssCore(CssConfig cfg, Cipher *cipher)
     : cfg_(std::move(cfg)), cipher_(cipher ? *cipher : static_cast<Cipher &>(ownCipher_)), pipe_(cfg_, cipher_)
 {
     avail_.fill(Avail::Unknown);
+    bool any = false;
+    for (Link l : cfg_.link)
+        any = any || l == Link::Mavlink;
+    if (any)
+    {
+        gw_ = std::make_unique<MavlinkGateway>(cfg_.mav);
+        if (!gw_->valid())
+            throw std::runtime_error(gw_->error());
+    }
 }
 
 void CssCore::restoreLatch(const LatchRecord &r)
@@ -268,6 +278,28 @@ void CssCore::receive(const Inputs &in, Outputs &o, int &exchanges)
 {
     for (const RxPacket &p : in.rx)
     {
+        if (isMav(p.channel))
+        {
+            const MavlinkGateway::Rx m = gw_->receive(p.channel, p.bytes);
+            if (cfg_.mav.rocHeartbeatIsExchange)
+                exchanges += m.rocHeartbeats;
+            for (const Bytes &f : m.replies)
+                sendRaw(p.channel, f, o); // acknowledgements of ROC commands are link control traffic, not user data
+            for (const MavlinkGateway::UplinkAdu &u : m.uplink)
+            {
+                if (!lastPermit_.rx[static_cast<size_t>(u.priority)])
+                {
+                    o.records.push_back("ROC command discarded: class P" + std::to_string(static_cast<int>(u.priority)) + " not permitted in " + toName(stage_));
+                    continue;
+                }
+                o.uplink.push_back({u.messageId, u.priority, p.channel, u.authenticated, Bytes(u.text.begin(), u.text.end())});
+            }
+            for (const std::string &rec : m.records)
+                o.records.push_back("MAVLINK " + rec);
+            if (m.badSignatures)
+                event(o, 1, "security", "RX_AUTH_FAIL", std::to_string(m.badSignatures) + " MAVLink frame(s) on " + toName(p.channel) + " rejected: signature missing or invalid");
+            continue;
+        }
         const Pipeline::Rx r = pipe_.receive(p.channel, p.bytes, in.nowMs);
         using K = Pipeline::Rx::Kind;
         switch (r.kind)
@@ -789,6 +821,16 @@ void CssCore::deliveryTimers(const Inputs &in, Outputs &o, bool &failed)
         }
         it = erase ? tracks_.erase(it) : std::next(it);
     }
+    if (gw_ && active_ >= 0 && isMav(static_cast<Chan>(active_)))
+    {
+        const uint64_t ref = std::max(gw_->lastRocHeartbeatMs(static_cast<Chan>(active_)), mavSinceMs_);
+        const uint64_t limit = ms(cfg_.mav.linkTimeoutS);
+        if (now - ref >= limit && now - mavFailMs_ >= limit)
+        {
+            failed = true; // no ROC heartbeat: the end-to-end exchange failed
+            mavFailMs_ = now;
+        }
+    }
     pipe_.expire(now);
 }
 
@@ -796,17 +838,39 @@ void CssCore::heartbeat(const Inputs &in, Outputs &o, bool run)
 {
     if (!run)
         return;
+    // MAVLink channels: the link heartbeat of the gateway (on every active MAVLink channel of the emergency set under an override)
+    if (gw_ && in.nowMs >= nextMavHbMs_)
+    {
+        bool sent = false;
+        if (latched_)
+        {
+            for (Chan ch : emList_)
+                if (em_[static_cast<int>(ch)].active && isMav(ch))
+                {
+                    sendRaw(ch, gw_->heartbeat(ch, true), o);
+                    sent = true;
+                }
+        }
+        else if (active_ >= 0 && isMav(static_cast<Chan>(active_)))
+        {
+            sendRaw(static_cast<Chan>(active_), gw_->heartbeat(static_cast<Chan>(active_), false), o);
+            sent = true;
+        }
+        if (sent)
+            nextMavHbMs_ = in.nowMs + ms(cfg_.mav.heartbeatPeriodS);
+    }
+    // the other channels: the unified heartbeat probe
     int c = -1;
     if (latched_)
     {
         for (Chan ch : emList_)
-            if (em_[static_cast<int>(ch)].active)
+            if (em_[static_cast<int>(ch)].active && !isMav(ch))
             {
                 c = static_cast<int>(ch);
                 break;
             }
     }
-    else
+    else if (active_ >= 0 && !isMav(static_cast<Chan>(active_)))
         c = active_;
     if (c < 0 || hbPending_ || in.nowMs < nextHbMs_ || !mayTransmit(static_cast<Chan>(c), in))
         return;
@@ -837,7 +901,13 @@ void CssCore::transmit(const Inputs &in, Outputs &o)
             if (!e.active || now < e.nextTxMs || !mayTransmit(c, in))
                 continue;
             Bytes raw;
-            if (pipe_.control(PType::Emergency, Prio::P0, 0, latch_.assertionId, emergencyPayload(), c, raw, fault))
+            if (isMav(c))
+            {
+                const bool pos = lastNav_.present && lastNav_.positionValid; // never zero when absent (SRS-COM-SAF-017)
+                sendRaw(c, gw_->emergency(c, latch_.assertionId, latch_.causes, pos, lastNav_.lat, lastNav_.lon), o);
+                e.nextTxMs = now + ms(cfg_.tEmergRepeatS);
+            }
+            else if (pipe_.control(PType::Emergency, Prio::P0, 0, latch_.assertionId, emergencyPayload(), c, raw, fault))
             {
                 sendRaw(c, raw, o);
                 e.nextTxMs = now + ms(cfg_.tEmergRepeatS);
@@ -849,6 +919,31 @@ void CssCore::transmit(const Inputs &in, Outputs &o)
         return;
     }
     const Chan c = static_cast<Chan>(active_);
+    if (isMav(c))
+    {
+        // message-oriented link: whole units, translated to MAVLink messages; there is no per-message acknowledgement on this link,
+        // an acknowledged unit is DELIVERED when it is sent (OP-CSS-15)
+        uint32_t id = 0;
+        Prio pr = Prio::P1;
+        bool ack = false;
+        Bytes payload;
+        for (int n = 0; n < 32 && pipe_.nextUnit(lastPermit_.tx, id, pr, ack, payload); ++n)
+        {
+            const MavlinkGateway::Down d = gw_->downlink(c, payload);
+            for (const Bytes &f : d.frames)
+                sendRaw(c, f, o);
+            if (!d.mapped)
+                o.records.push_back("unit " + std::to_string(id) + " (" + (d.type.empty() ? "not JSON" : d.type) + ") has no MAVLink message in the dialect: not sent on " + toName(c) + " (OP-CSS-13)");
+            auto it = tracks_.find(id);
+            if (it != tracks_.end())
+            {
+                if (it->second.ack)
+                    o.deliveries.push_back({id, pr, Delivery::Delivered, c, it->second.retry});
+                tracks_.erase(it);
+            }
+        }
+        return;
+    }
     if (mayTransmit(c, in))
     {
         const size_t mtu = cfg_.mtu[static_cast<size_t>(active_)];
@@ -1049,6 +1144,8 @@ Outputs CssCore::step(const Inputs &in)
     if (holdRecovery_ && in.recovery.present && in.recovery.recoveryComplete)
         holdRecovery_ = false;
 
+    if (gw_)
+        gw_->setTime(in.nowMs, in.nowUs);
     assessChannels(in, o);
     applySchedule(in, o);
     processSes(in, o);
@@ -1061,10 +1158,22 @@ Outputs CssCore::step(const Inputs &in)
     int exchanges = 0;
     bool failed = false;
     receive(in, o, exchanges);
+    if (gw_)
+        for (const MavlinkGateway::Timed &t : gw_->tick())
+        {
+            sendRaw(t.channel, t.frame, o);
+            event(o, 1, "comms", "ROC_CMD_TIMEOUT", "a ROC command was not answered by the TMS in time: COMMAND_ACK FAILED sent");
+        }
     deliveryTimers(in, o, failed);
     updateSupervision(in, o, dt, run, exchanges, failed);
     computePermit(o);
     manageChannels(in, o, run);
+    if (active_ != prevActive_)
+    {
+        prevActive_ = active_;
+        mavSinceMs_ = in.nowMs;
+        nextMavHbMs_ = in.nowMs;
+    }
     ingestRequests(in, o);
     heartbeat(in, o, run);
     transmit(in, o);

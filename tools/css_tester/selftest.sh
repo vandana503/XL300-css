@@ -7,6 +7,7 @@ B=/tmp/tb; OUT=${OUT:-/tmp/selftest}
 mkdir -p "$OUT"
 cmake -S /src -B $B -DCMAKE_BUILD_TYPE=Release > "$OUT/build.log" 2>&1 && cmake --build $B -j"$(nproc)" --target css css_tester >> "$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; echo "BUILD FAILED"; exit 2; }
 export XL300_DOMAIN_ID=${XL300_DOMAIN_ID:-118} XL300_QOS_FILE=$B/xl300_v3_profiles.xml XL300_ROLE_SOURCE=fixed_active
+export CSS_MAVLINK_KEY=${CSS_MAVLINK_KEY:-000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f} # bench key (the simulated ROC signs with it)
 export CSS_LATCH_FILE=$OUT/latch.json CSS_SIM_FILE=$OUT/sim.json
 rm -f "$CSS_LATCH_FILE" "$CSS_SIM_FILE"
 # bench configuration: re-establishment probes every 5 s, 2 exchanges over 3 s recover, short start-up window, own simulation file

@@ -11,6 +11,7 @@ browser, before the TMS, the Platform Controller, the SES and the channel device
 | Platform Controller | `pcs/recovery_status` (safe loiter, surfaced, recovery complete; a model follows LOC-T2 / T3 and completes the loiter after a delay), `pcs/comms_command` (pop-up window) |
 | SES | `ses/override` and `ses/state` at 10 Hz from `ses_a`; a model decides on `comms/loc_trigger` (asserts SES-LOC-T3 after a delay and acknowledges the trigger); manual assert with a chosen cause, and release |
 | Navigation | `nss/state` (position and its validity, for the emergency payload) |
+| TMS reports (MAVLink gateway) | the TMS model answers every authenticated ROC command with a `CMD_RESULT` (ABORT can be refused) and, when switched on, posts STATUS (1 Hz) and HEALTH / PROPULSION reports, which the gateway translates for the console |
 | Channels and ROC | the simulation file of css (`/tmp/css_sim.json`, `CSS_SIM_FILE`): per channel up / down, quality, latency, loss; the ROC answers heartbeats and acknowledgements or stays silent; uplink data from the ROC |
 
 The page shows what css publishes: LoC stage and cause, mode, supervision clock, traffic permit, queue, health, LOC_T3_TRIGGER, the override
@@ -43,11 +44,12 @@ css and the tester must share the simulation file (same container, or the same `
 | `nav` | `lat`, `lon`, `valid` |
 | `schedule` | `t_hb_s`, `t_ack_s`, `t_fb_s`, `t_loc_1_s`, `t_loc_2_s`, `t_safe_loiter_s`, `t_emergency_repeat_s`, `n_retry`, `version`, `valid` |
 | `send` | `id`, `priority` 0..3, `size` bytes, `ack`, `window_start_us`, `window_end_us` |
+| `tms` | `auto` (answer ROC commands); `refuse` (list of commands answered REFUSED, e.g. ["ABORT"]); `status_feed`; `health_feed`; `report` {JSON} with `priority`, `ack` (one report of the TMS) |
 | `popup` | `duration_s`; `close` |
 | `sim` | `channel` + `up`, `quality`, `latency_ms`, `loss_pct`; `roc_answers`; `roc_ack`; `uplink` {`text`, `priority`, `channel`, `ack`} |
 
 Output on stdout: `{"type":"state", "t", "css_alive", "supervision", "permit", "channels", "active", "pipeline", "trigger", "schedules", "confirm", "health", "deliveries", "uplinks", "events", "powers", "acoustic_tx", "inputs", "commands"}` at 5 Hz.
-`selftest.sh` runs a scripted session and checks the state lines (TC-CSS-L-nn, see docs/TEST_CASES.md).
+`selftest.sh` runs a scripted session and checks the state lines (TC-CSS-L-01..22, see docs/TEST_CASES.md). `selftest_mavlink.sh` runs css on a real UDP link with `tools/roc_sim` as the signed operator console (TC-CSS-L-23..34); both need `CSS_MAVLINK_KEY` (the scripts set a bench key).
 
 ## Limits
 - One stimulus source per topic: do not run the tester next to another TMS, PC or SES emulation on the same domain.

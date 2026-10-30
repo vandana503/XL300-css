@@ -22,7 +22,9 @@
     // Configuration used when css is started without an argument (e.g. the CMake status-bar Run / Debug
     // buttons); the deployment default /opt/xl300/etc/css.json does not exist in the devcontainer.
     "CSS_CONFIG": "${containerWorkspaceFolder}/config/css.json",
-    "FASTDDS_BUILTIN_TRANSPORTS": "UDPv4"
+    "FASTDDS_BUILTIN_TRANSPORTS": "UDPv4",
+    // bench key of the MAVLink signing (64 hex characters); a vehicle gets its own key in CSS_MAVLINK_KEY, never in the repository
+    "CSS_MAVLINK_KEY": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
   },
   "postCreateCommand": "cat /opt/xl300-sdk/versions.txt && echo 'css devcontainer ready: Ctrl+Shift+B builds; run the tasks of .vscode/tasks.json (Unit tests, Run, Container tests)'",
   "customizations": {

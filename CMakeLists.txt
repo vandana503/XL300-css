@@ -34,11 +34,12 @@ if(NOT BUILD_HASH)
   set(BUILD_HASH "nogit")
 endif()
 
-add_library(css_core STATIC src/core/Types.cpp src/core/Pipeline.cpp src/core/CssCore.cpp)
-target_include_directories(css_core PUBLIC src src/core)
+add_library(css_core STATIC src/core/Types.cpp src/core/Pipeline.cpp src/core/CssCore.cpp src/core/MavlinkGateway.cpp)
+target_include_directories(css_core PUBLIC src src/core third_party/mavlink)
+target_link_libraries(css_core PUBLIC xl300::xl300_common)  # nlohmann json for the MAVLink gateway
 target_compile_options(css_core PRIVATE -Wall -Wextra)
 
-add_library(css_io STATIC src/io/Mapping.cpp src/io/ConfigLoad.cpp src/io/LatchStore.cpp src/io/SimChannels.cpp)
+add_library(css_io STATIC src/io/Mapping.cpp src/io/ConfigLoad.cpp src/io/LatchStore.cpp src/io/SimChannels.cpp src/io/RocPeer.cpp src/io/MavlinkLinks.cpp)
 target_include_directories(css_io PUBLIC src src/io)
 target_link_libraries(css_io PUBLIC css_core xl300::xl300_common Threads::Threads)
 target_compile_options(css_io PRIVATE -Wall -Wextra)
@@ -52,12 +53,23 @@ add_custom_command(TARGET css POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy ${XL30
 install(TARGETS css DESTINATION /opt/xl300/bin)
 install(FILES config/css.json ${XL300_QOS_PROFILES} DESTINATION /opt/xl300/etc)
 
+# ---- bench tool (not deployable): the operator console of the MAVLink link, see tools/roc_sim/README.md
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/roc_sim/roc_sim.cpp)
+  add_executable(roc_sim tools/roc_sim/roc_sim.cpp)
+  target_link_libraries(roc_sim PRIVATE css_io)
+  target_compile_options(roc_sim PRIVATE -Wall -Wextra)
+endif()
+
 # ---- tests ----
 enable_testing()
 add_executable(css_core_test tests/css_core_test.cpp)
 target_link_libraries(css_core_test PRIVATE css_core)
 target_compile_options(css_core_test PRIVATE -Wall -Wextra)
 add_test(NAME css_core_test COMMAND css_core_test)
+add_executable(css_mav_test tests/css_mav_test.cpp)
+target_link_libraries(css_mav_test PRIVATE css_core)
+target_compile_options(css_mav_test PRIVATE -Wall -Wextra)
+add_test(NAME css_mav_test COMMAND css_mav_test)
 add_executable(css_io_test tests/css_io_test.cpp)
 target_link_libraries(css_io_test PRIVATE css_io)
 target_compile_definitions(css_io_test PRIVATE CSS_CONFIG_PATH="${CMAKE_CURRENT_SOURCE_DIR}/config/css.json")

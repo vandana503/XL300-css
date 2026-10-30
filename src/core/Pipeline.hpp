@@ -60,6 +60,8 @@ class Pipeline
     // always sent first, between fragments too. Returns false when nothing may be sent. `fault` is set on a cipher fault (SEC-004).
     bool next(Chan channel, size_t mtu, const std::array<bool, kPrioCount> &txPermit, Bytes &raw, uint32_t &messageId, bool &lastFragment,
               Prio &priority, bool &cipherFault);
+    // the next whole data unit for a message-oriented link protocol (MAVLink): strict priority, permit honoured
+    bool nextUnit(const std::array<bool, kPrioCount> &txPermit, uint32_t &messageId, Prio &priority, bool &ackRequired, Bytes &payload);
     // control packets (heartbeat, acknowledgement) bypass the data queue; they are encoded here.
     bool control(PType type, Prio prio, uint32_t packetId, uint32_t messageId, const Bytes &payload, Chan channel, Bytes &raw, bool &cipherFault);
     // receive: decode, validate, decrypt, reassemble. Data units complete when every byte range is present.

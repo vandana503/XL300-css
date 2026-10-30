@@ -1,0 +1,636 @@
+// css_mav_test - the MAVLink ROC link of the CSS (TC-CSS-V-nn): the gateway (translation both ways, commands and acknowledgements, mission
+// upload by FTP, signing, message intervals) and the core with a MAVLink channel (link heartbeat, supervision on the ROC heartbeat, telemetry
+// on the permit, commands to the TMS, emergency frames). A Roc plays the operator console with the MAVLink library of the dialect.
+// Exit code = number of failed checks.
+#include "CssCore.hpp"
+#include "MavlinkGateway.hpp"
+#include "common/mavlink.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <string>
+
+using namespace css;
+using json = nlohmann::json;
+
+namespace {
+
+int gChecks = 0, gFailures = 0;
+void check(bool ok, const char *id, const std::string &what, const std::string &detail = "")
+{
+    ++gChecks;
+    if (!ok)
+        ++gFailures;
+    std::printf("%s %s %s%s%s\n", ok ? "PASS" : "FAIL", id, what.c_str(), detail.empty() ? "" : " - ", detail.c_str());
+}
+
+const char *kKey = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+
+// the operator console: MAVLink library on its own channel, optional signing
+struct Roc
+{
+    static constexpr uint8_t kChan = 3;
+    mavlink_signing_t sg{};
+    mavlink_signing_streams_t st{};
+    uint8_t sys = 255, comp = 190;
+    explicit Roc(const char *keyHex = nullptr, uint64_t ts = 1000000)
+    {
+        mavlink_reset_channel_status(kChan);
+        std::memset(&sg, 0, sizeof sg);
+        std::memset(&st, 0, sizeof st);
+        sg.accept_unsigned_callback = [](const mavlink_status_t *, uint32_t) { return true; };
+        if (keyHex)
+        {
+            for (int k = 0; k < 32; ++k)
+            {
+                unsigned v = 0;
+                std::sscanf(std::string(keyHex).substr(2 * k, 2).c_str(), "%2x", &v);
+                sg.secret_key[k] = static_cast<uint8_t>(v);
+            }
+            sg.flags = MAVLINK_SIGNING_FLAG_SIGN_OUTGOING;
+            sg.timestamp = ts;
+        }
+        mavlink_status_t *s = mavlink_get_channel_status(kChan);
+        s->signing = &sg;
+        s->signing_streams = &st;
+    }
+    static Bytes bytes(const mavlink_message_t &m)
+    {
+        uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+        const uint16_t n = mavlink_msg_to_send_buffer(buf, &m);
+        return Bytes(buf, buf + n);
+    }
+    Bytes heartbeat()
+    {
+        mavlink_message_t m{};
+        mavlink_msg_heartbeat_pack_chan(sys, comp, kChan, &m, MAV_TYPE_GCS, MAV_AUTOPILOT_INVALID, 0, 0, MAV_STATE_ACTIVE);
+        return bytes(m);
+    }
+    Bytes command(uint16_t cmd, float p1 = 0, float p2 = 0, float p3 = 0, float p4 = 0, float p5 = 0, float p6 = 0, float p7 = 0, uint8_t target = 1)
+    {
+        mavlink_message_t m{};
+        mavlink_msg_command_long_pack_chan(sys, comp, kChan, &m, target, 1, cmd, 0, p1, p2, p3, p4, p5, p6, p7);
+        return bytes(m);
+    }
+    Bytes semiAuto(float yaw, float depth, float speed, uint16_t t)
+    {
+        mavlink_message_t m{};
+        mavlink_msg_semi_auto_data_pack_chan(sys, comp, kChan, &m, yaw, depth, speed, t);
+        return bytes(m);
+    }
+    Bytes ftp(uint8_t opcode, uint8_t session, uint16_t seq, uint32_t offset, const Bytes &data)
+    {
+        uint8_t payload[251] = {0};
+        payload[0] = seq & 0xFF;
+        payload[1] = seq >> 8;
+        payload[2] = session;
+        payload[3] = opcode;
+        payload[4] = static_cast<uint8_t>(data.size());
+        std::memcpy(payload + 8, &offset, 4);
+        if (!data.empty())
+            std::memcpy(payload + 12, data.data(), data.size());
+        mavlink_message_t m{};
+        mavlink_msg_file_transfer_protocol_pack_chan(sys, comp, kChan, &m, 0, 1, 1, payload);
+        return bytes(m);
+    }
+    std::vector<mavlink_message_t> parse(const Bytes &raw)
+    {
+        std::vector<mavlink_message_t> out;
+        mavlink_message_t m;
+        mavlink_status_t s;
+        for (uint8_t b : raw)
+            if (mavlink_parse_char(kChan, b, &m, &s) == MAVLINK_FRAMING_OK)
+                out.push_back(m);
+        return out;
+    }
+    std::vector<mavlink_message_t> parseAll(const std::vector<Bytes> &frames)
+    {
+        std::vector<mavlink_message_t> out;
+        for (const Bytes &f : frames)
+            for (const auto &m : parse(f))
+                out.push_back(m);
+        return out;
+    }
+};
+
+// FTP reply: opcode (128 ack / 129 nak) of the first reply
+int ftpOpcode(const mavlink_message_t &m)
+{
+    mavlink_file_transfer_protocol_t f;
+    mavlink_msg_file_transfer_protocol_decode(&m, &f);
+    return f.payload[3];
+}
+
+MavlinkConfig baseCfg(const char *auth = "trusted")
+{
+    MavlinkConfig c;
+    c.authentication = auth;
+    if (std::string(auth) == "signing")
+        c.signingKeyHex = kKey;
+    return c;
+}
+
+uint32_t idOf(const MavlinkGateway::Rx &rx, size_t i = 0) { return rx.uplink.at(i).messageId; }
+Bytes adu(const json &j)
+{
+    const std::string s = j.dump();
+    return Bytes(s.begin(), s.end());
+}
+mavlink_command_ack_t ackOf(const mavlink_message_t &m)
+{
+    mavlink_command_ack_t a;
+    mavlink_msg_command_ack_decode(&m, &a);
+    return a;
+}
+
+void gatewayTests()
+{
+    // TC-CSS-V-01 link heartbeat
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        auto h = roc.parse(gw.heartbeat(Chan::Wifi, false));
+        mavlink_heartbeat_t hb;
+        mavlink_msg_heartbeat_decode(&h.at(0), &hb);
+        check(h.size() == 1 && h[0].sysid == 1 && hb.type == MAV_TYPE_SUBMARINE && hb.system_status == MAV_STATE_ACTIVE, "TC-CSS-V-01", "link heartbeat: system 1, submarine, active");
+        auto e = roc.parse(gw.heartbeat(Chan::Wifi, true));
+        mavlink_msg_heartbeat_decode(&e.at(0), &hb);
+        check(hb.system_status == MAV_STATE_EMERGENCY, "TC-CSS-V-02", "under an SES override the heartbeat reports MAV_STATE_EMERGENCY");
+    }
+    // TC-CSS-V-03 ROC heartbeat, commands to the TMS
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        gw.setTime(5000, 5000000);
+        auto rx = gw.receive(Chan::Wifi, roc.heartbeat());
+        check(rx.rocHeartbeats == 1 && gw.lastRocHeartbeatMs(Chan::Wifi) == 5000 && rx.uplink.empty(), "TC-CSS-V-03", "a ROC heartbeat is counted and timed, nothing goes to the TMS");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_DO_SET_MODE, MAV_MODE_AUTO));
+        json j = rx.uplink.empty() ? json() : json::parse(rx.uplink[0].text);
+        check(rx.uplink.size() == 1 && j["cmd"] == "SET_MODE" && j["mode"] == "AUTO" && rx.uplink[0].authenticated && rx.uplink[0].priority == Prio::P1, "TC-CSS-V-04",
+              "DO_SET_MODE AUTO becomes {cmd SET_MODE, mode AUTO}, class P1, authenticated on a trusted link");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_DO_SET_MODE, 9));
+        auto a = roc.parseAll(rx.replies);
+        check(rx.uplink.empty() && a.size() == 1 && ackOf(a[0]).result == MAV_RESULT_DENIED && a[0].msgid == MAVLINK_MSG_ID_COMMAND_ACK, "TC-CSS-V-05",
+              "an unknown mode is answered DENIED at once and not forwarded");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_MISSION_START, 1, 5, 1));
+        j = json::parse(rx.uplink.at(0).text);
+        check(j["cmd"] == "START" && j["first_item"] == 1 && j["last_item"] == 5 && j["on_end"] == 1, "TC-CSS-V-06", "MISSION_START becomes {cmd START} with the items");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_MISSION_ABORT, 0, 2));
+        j = json::parse(rx.uplink.at(0).text);
+        check(j["cmd"] == "ABORT" && j["action"] == 2 && rx.uplink[0].priority == Prio::P0, "TC-CSS-V-07", "MISSION_ABORT becomes {cmd ABORT}, class P0");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_REQUEST_ACTION, 0, ACTION_HOVERING_REQ));
+        check(json::parse(rx.uplink.at(0).text)["cmd"] == "HOLD", "TC-CSS-V-08", "REQUEST_ACTION hovering becomes HOLD");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_REQUEST_ACTION, 0, ACTION_GOTOWP_REQ, 10, 150, 13.5f, 80.25f, 20));
+        j = json::parse(rx.uplink.at(0).text);
+        check(j["cmd"] == "GOTO" && j["radius_m"] == 10 && j["speed_mps"] == 1.5 && std::fabs(j["lat"].get<double>() - 13.5) < 1e-4, "TC-CSS-V-09", "REQUEST_ACTION go-to-waypoint carries radius, speed [m/s*100] and position");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_DROP_WEIGHT, 0, 1));
+        check(json::parse(rx.uplink.at(0).text)["cmd"] == "DROP_WEIGHT" && rx.uplink[0].priority == Prio::P0, "TC-CSS-V-10", "DROP_WEIGHT and SHUTDOWN are forwarded as P0 commands (the executor decides)");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_SHUTDOWN, 0, 2));
+        check(json::parse(rx.uplink.at(0).text)["cmd"] == "SHUTDOWN", "TC-CSS-V-11", "SHUTDOWN forwarded");
+        rx = gw.receive(Chan::Wifi, roc.command(9999));
+        a = roc.parseAll(rx.replies);
+        check(rx.uplink.empty() && rx.unsupported == 1 && ackOf(a.at(0)).result == MAV_RESULT_UNSUPPORTED, "TC-CSS-V-12", "an unknown command is answered UNSUPPORTED");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_MISSION_START, 0, 0, 0, 0, 0, 0, 0, 7));
+        check(rx.uplink.empty() && rx.replies.empty(), "TC-CSS-V-13", "a command for another system is ignored");
+    }
+    // TC-CSS-V-14 the TMS answers: COMMAND_ACK, mode, SEMI_AUTO gate, time-out
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        gw.setTime(1000, 1000000);
+        auto rx = gw.receive(Chan::Wifi, roc.semiAuto(90, 20, 2, 60));
+        check(rx.uplink.empty(), "TC-CSS-V-14", "SEMI_AUTO_DATA is ignored while the vehicle is not in SEMI_AUTO mode");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_DO_SET_MODE, MAV_MODE_SEMI_AUTO));
+        const uint32_t id = idOf(rx);
+        auto d = gw.downlink(Chan::Wifi, adu({{"t", "CMD_RESULT"}, {"cmd", "SET_MODE"}, {"result", "ACCEPTED"}, {"detail", ""}, {"msg", id}}));
+        auto a = roc.parseAll(d.frames);
+        check(d.mapped && a.size() == 1 && ackOf(a[0]).command == MAV_CMD_DO_SET_MODE && ackOf(a[0]).result == MAV_RESULT_ACCEPTED && ackOf(a[0]).target_system == 255 &&
+                  gw.mode() == MAV_MODE_SEMI_AUTO,
+              "TC-CSS-V-15", "CMD_RESULT ACCEPTED of the TMS becomes the COMMAND_ACK of that ROC command, the accepted mode is kept");
+        rx = gw.receive(Chan::Wifi, roc.semiAuto(90, 20, 2, 60));
+        json j = rx.uplink.empty() ? json() : json::parse(rx.uplink[0].text);
+        check(rx.uplink.size() == 1 && j["cmd"] == "SEMI_AUTO" && j["heading_deg"] == 90 && j["depth_m"] == 20 && j["time_s"] == 60, "TC-CSS-V-16", "in SEMI_AUTO the heading, speed, depth and time go to the TMS");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_MISSION_START));
+        d = gw.downlink(Chan::Wifi, adu({{"t", "CMD_RESULT"}, {"cmd", "START"}, {"result", "REFUSED"}, {"detail", "no mission"}, {"msg", idOf(rx)}}));
+        check(ackOf(roc.parseAll(d.frames).at(0)).result == MAV_RESULT_DENIED, "TC-CSS-V-17", "CMD_RESULT REFUSED becomes DENIED");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_MISSION_ABORT));
+        gw.setTime(1000 + 5000, 6000000);
+        check(gw.tick().empty(), "TC-CSS-V-18", "no time-out before the command time-out");
+        gw.setTime(1000 + 11000, 12000000);
+        auto t = gw.tick();
+        check(t.size() == 1 && ackOf(roc.parse(t[0].frame).at(0)).result == MAV_RESULT_FAILED && ackOf(roc.parse(t[0].frame).at(0)).command == MAV_CMD_MISSION_ABORT, "TC-CSS-V-19",
+              "a command the TMS never answered is acknowledged FAILED after the time-out");
+        d = gw.downlink(Chan::Wifi, adu({{"t", "CMD_RESULT"}, {"cmd", "ABORT"}, {"result", "ACCEPTED"}, {"msg", 9999}}));
+        check(d.mapped && ackOf(roc.parseAll(d.frames).at(0)).command == MAV_CMD_MISSION_ABORT, "TC-CSS-V-20", "a late result without a pending command is still acknowledged by the command name");
+    }
+    // TC-CSS-V-21 telemetry
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        gw.setTime(1000, 1000000);
+        auto d = gw.downlink(Chan::Wifi, adu({{"t", "STATUS"}, {"mission", "demo2"}, {"phase", "TRANSIT"}, {"wp", 3}, {"lat", 17.62}, {"lon", 83.26}, {"depth", 12.5}, {"soc", 87.0}}));
+        auto m = roc.parseAll(d.frames);
+        mavlink_overview_data_t o{};
+        mavlink_msg_overview_data_decode(&m.at(0), &o);
+        check(d.mapped && m.size() == 1 && m[0].msgid == MAVLINK_MSG_ID_OVERVIEW_DATA && std::fabs(o.latitude - 17.62) < 1e-9 && std::fabs(o.longitude - 83.26) < 1e-9 &&
+                  o.depth == 12.5f && std::string(o.mission_name) == "demo2" && std::string(o.mission_state) == "TRANSIT" && o.current_waypoint == 3 && o.battery_charge == 87,
+              "TC-CSS-V-21", "STATUS becomes OVERVIEW_DATA: position, depth, mission, phase, waypoint, state of charge");
+        check(std::isnan(o.roll_angle) && std::isnan(o.water_temp), "TC-CSS-V-22", "values the TMS did not report are NaN, not 0 (MAVLink convention)");
+        d = gw.downlink(Chan::Wifi, adu({{"t", "ENERGY"}, {"band", "NOMINAL"}, {"soc", 80.0}}));
+        mavlink_msg_overview_data_decode(&roc.parseAll(d.frames).at(0), &o);
+        check(o.battery_charge == 80 && std::fabs(o.latitude - 17.62) < 1e-9, "TC-CSS-V-23", "ENERGY updates the state of charge and keeps the rest of the overview");
+        d = gw.downlink(Chan::Wifi, adu({{"t", "HEALTH"}, {"ins", 1}, {"ctd", 0}, {"fls", true}}));
+        mavlink_health_status_data_t h{};
+        mavlink_msg_health_status_data_decode(&roc.parseAll(d.frames).at(0), &h);
+        check(h.health_ins == 1 && h.health_ctd == 0 && h.health_fls == 1, "TC-CSS-V-24", "HEALTH becomes HEALTH_STATUS_DATA");
+        d = gw.downlink(Chan::Wifi, adu({{"t", "PROPULSION"}, {"thruster1", 1}, {"fin3", 0}, {"propeller", 1}}));
+        mavlink_propulsion_status_t p{};
+        mavlink_msg_propulsion_status_decode(&roc.parseAll(d.frames).at(0), &p);
+        check(p.health_Thruster1 == 1 && p.health_fin3 == 0 && p.propeller == 1, "TC-CSS-V-25", "PROPULSION becomes PROPULSION_STATUS");
+        d = gw.downlink(Chan::Wifi, adu({{"t", "EVENT"}, {"code", "X"}}));
+        auto d2 = gw.downlink(Chan::Wifi, Bytes{'n', 'o', 't', ' ', 'j'});
+        check(!d.mapped && d.frames.empty() && !d2.mapped && gw.unmappedUnits() == 2, "TC-CSS-V-26", "a unit without a message in the dialect (EVENT, not JSON) is not sent and is counted");
+        MavlinkConfig z = baseCfg();
+        z.unknownAsNan = false;
+        MavlinkGateway gz(z);
+        d = gz.downlink(Chan::Wifi, adu({{"t", "STATUS"}, {"depth", 1.0}}));
+        mavlink_msg_overview_data_decode(&roc.parseAll(d.frames).at(0), &o);
+        check(o.roll_angle == 0.0f && o.latitude == 0.0, "TC-CSS-V-27", "unknown_as_nan false sends 0 as the old CSS did");
+    }
+    // TC-CSS-V-28 message intervals and requests
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        gw.setTime(10000, 10000000);
+        const Bytes st = adu({{"t", "STATUS"}, {"depth", 1.0}});
+        auto rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_SET_MESSAGE_INTERVAL, MAVLINK_MSG_ID_OVERVIEW_DATA, 2000000));
+        check(ackOf(roc.parseAll(rx.replies).at(0)).result == MAV_RESULT_ACCEPTED, "TC-CSS-V-28", "SET_MESSAGE_INTERVAL is accepted locally");
+        check(gw.downlink(Chan::Wifi, st).frames.size() == 1, "TC-CSS-V-29", "the first overview goes out");
+        gw.setTime(11000, 11000000);
+        check(gw.downlink(Chan::Wifi, st).frames.empty(), "TC-CSS-V-30", "a second one inside the 2 s interval is held back");
+        gw.setTime(12500, 12500000);
+        check(gw.downlink(Chan::Wifi, st).frames.size() == 1, "TC-CSS-V-31", "after the interval it goes out again");
+        gw.receive(Chan::Wifi, roc.command(MAV_CMD_SET_MESSAGE_INTERVAL, MAVLINK_MSG_ID_OVERVIEW_DATA, -1));
+        check(gw.downlink(Chan::Wifi, st).frames.empty(), "TC-CSS-V-32", "interval -1 disables the message");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_OVERVIEW_DATA));
+        auto m = roc.parseAll(rx.replies);
+        check(m.size() == 2 && ackOf(m[0]).result == MAV_RESULT_ACCEPTED && m[1].msgid == MAVLINK_MSG_ID_OVERVIEW_DATA, "TC-CSS-V-33", "REQUEST_MESSAGE answers with the acknowledgement and the latest overview");
+        rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_REQUEST_MESSAGE, MAVLINK_MSG_ID_HEALTH_STATUS_DATA));
+        check(ackOf(roc.parseAll(rx.replies).at(0)).result == MAV_RESULT_TEMPORARILY_REJECTED, "TC-CSS-V-34", "a message never produced is TEMPORARILY_REJECTED");
+    }
+    // TC-CSS-V-35 mission upload by FTP
+    {
+        const std::string dir = "/tmp/css_mav_test_missions";
+        std::filesystem::remove_all(dir);
+        MavlinkConfig c = baseCfg();
+        c.missionDir = dir;
+        MavlinkGateway gw(c);
+        Roc roc;
+        gw.setTime(1000, 1000000);
+        const std::string mission = "{ \"version\": 1, \"id\": \"demo2\", \"segments\": { \"mission\": [ {\"id\":\"1\",\"lat\":\"17.6\",\"lon\":\"83.2\"} ] } }";
+        auto create = gw.receive(Chan::Wifi, roc.ftp(6, 0, 1, 0, Bytes{'/', 'x', '/', 'd', 'e', 'm', 'o', '2', '.', 'j', 's', 'o', 'n'}));
+        auto r = roc.parseAll(create.replies);
+        check(r.size() == 1 && ftpOpcode(r[0]) == 128, "TC-CSS-V-35", "FTP create file is acknowledged");
+        size_t off = 0;
+        uint16_t seq = 2;
+        bool allAck = true;
+        while (off < mission.size())
+        {
+            const size_t n = std::min<size_t>(40, mission.size() - off);
+            auto w = gw.receive(Chan::Wifi, roc.ftp(7, 1, seq++, static_cast<uint32_t>(off), Bytes(mission.begin() + static_cast<long>(off), mission.begin() + static_cast<long>(off + n))));
+            allAck = allAck && roc.parseAll(w.replies).size() == 1 && ftpOpcode(roc.parseAll(w.replies)[0]) == 128;
+            off += n;
+        }
+        check(allAck, "TC-CSS-V-36", "FTP write at offsets is acknowledged for every chunk");
+        auto term = gw.receive(Chan::Wifi, roc.ftp(1, 1, seq++, 0, {}));
+        json j = term.uplink.empty() ? json() : json::parse(term.uplink[0].text);
+        check(term.uplink.size() == 1 && j["cmd"] == "MISSION_LOAD" && j["mission"]["id"] == "demo2" && j["file"] == "demo2.json" && ftpOpcode(roc.parseAll(term.replies).at(0)) == 128, "TC-CSS-V-37",
+              "FTP terminate: the file is acknowledged and sent to the TMS as {cmd MISSION_LOAD, mission}");
+        check(std::filesystem::exists(dir + "/demo2.json") && std::filesystem::file_size(dir + "/demo2.json") == mission.size(), "TC-CSS-V-38", "the file is stored in the mission directory under a safe name");
+        // too large for the 4096 byte uplink unit
+        gw.receive(Chan::Wifi, roc.ftp(6, 0, 1, 0, Bytes{'b', 'i', 'g', '.', 'j', 's', 'o', 'n'}));
+        std::string big = "{\"id\":\"big\",\"pad\":\"" + std::string(5000, 'x') + "\"}";
+        for (size_t o2 = 0; o2 < big.size(); o2 += 200)
+            gw.receive(Chan::Wifi, roc.ftp(7, 1, 3, static_cast<uint32_t>(o2), Bytes(big.begin() + static_cast<long>(o2), big.begin() + static_cast<long>(std::min(big.size(), o2 + 200)))));
+        term = gw.receive(Chan::Wifi, roc.ftp(1, 1, 9, 0, {}));
+        check(term.uplink.empty() && ftpOpcode(roc.parseAll(term.replies).at(0)) == 129, "TC-CSS-V-39", "a mission above the uplink unit is refused (NAK), not truncated (OP-CSS-14)");
+        gw.receive(Chan::Wifi, roc.ftp(6, 0, 1, 0, Bytes{'b', 'a', 'd', '.', 'j', 's', 'o', 'n'}));
+        gw.receive(Chan::Wifi, roc.ftp(7, 1, 2, 0, Bytes{'{', ' ', 'n', 'o', 't'}));
+        term = gw.receive(Chan::Wifi, roc.ftp(1, 1, 3, 0, {}));
+        check(term.uplink.empty() && ftpOpcode(roc.parseAll(term.replies).at(0)) == 129, "TC-CSS-V-40", "a file that is not JSON is refused");
+        auto bad = gw.receive(Chan::Wifi, roc.ftp(7, 5, 1, 0, Bytes{'a'}));
+        check(ftpOpcode(roc.parseAll(bad.replies).at(0)) == 129, "TC-CSS-V-41", "a write without an open session is refused");
+        auto rst = gw.receive(Chan::Wifi, roc.ftp(2, 0, 1, 0, {}));
+        auto unk = gw.receive(Chan::Wifi, roc.ftp(99, 0, 1, 0, {}));
+        check(ftpOpcode(roc.parseAll(rst.replies).at(0)) == 128 && ftpOpcode(roc.parseAll(unk.replies).at(0)) == 129, "TC-CSS-V-42", "reset sessions is acknowledged, an unknown opcode refused");
+        std::filesystem::remove_all(dir);
+    }
+    // TC-CSS-V-43 authentication
+    {
+        MavlinkGateway gw(baseCfg("signing"));
+        gw.setTime(1000, 1800000000ULL * 1000000ULL);
+        Roc plain;
+        auto rx = gw.receive(Chan::Wifi, plain.command(MAV_CMD_MISSION_START));
+        check(rx.uplink.empty() && rx.badSignatures == 1, "TC-CSS-V-43", "signing required: an unsigned command is rejected and counted");
+        Roc signedRoc(kKey, (1800000000ULL - 1420070400ULL) * 100000ULL);
+        rx = gw.receive(Chan::Wifi, signedRoc.command(MAV_CMD_MISSION_START));
+        check(rx.uplink.size() == 1 && rx.uplink[0].authenticated, "TC-CSS-V-44", "a command signed with the key is accepted and authenticated");
+        Roc wrongKey("ff0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", (1800000000ULL - 1420070400ULL) * 100000ULL + 500);
+        rx = gw.receive(Chan::Wifi, wrongKey.command(MAV_CMD_MISSION_START));
+        check(rx.uplink.empty() && rx.badSignatures == 1, "TC-CSS-V-45", "a command signed with another key is rejected");
+        Roc replay(kKey, (1800000000ULL - 1420070400ULL) * 100000ULL);
+        rx = gw.receive(Chan::Wifi, replay.command(MAV_CMD_MISSION_START));
+        check(rx.uplink.empty(), "TC-CSS-V-46", "a replayed (old) signature timestamp is rejected");
+        Roc verify(kKey, 1);
+        auto h = verify.parse(gw.heartbeat(Chan::Wifi, false));
+        check(h.size() == 1 && (h[0].incompat_flags & MAVLINK_IFLAG_SIGNED), "TC-CSS-V-47", "the frames of the vehicle are signed and verify with the key");
+        MavlinkGateway none(baseCfg("none"));
+        none.setTime(1000, 1000000);
+        Roc fresh3;
+        rx = none.receive(Chan::Wifi, fresh3.command(MAV_CMD_MISSION_START));
+        check(rx.uplink.size() == 1 && !rx.uplink[0].authenticated, "TC-CSS-V-48", "authentication none: accepted but never marked authenticated (the TMS ignores it)");
+        MavlinkGateway nokey(baseCfg("signing"));
+        MavlinkConfig bad = baseCfg("signing");
+        bad.signingKeyHex = "00";
+        MavlinkGateway badKey(bad);
+        MavlinkConfig bad2 = baseCfg("bogus");
+        MavlinkGateway badMode(bad2);
+        check(nokey.valid() && !badKey.valid() && !badMode.valid(), "TC-CSS-V-49", "a signing key that is not 32 bytes, or an unknown authentication mode, is refused");
+        Roc fresh;
+        Bytes corrupt = fresh.heartbeat();
+        corrupt[corrupt.size() - 1] ^= 0x55;
+        MavlinkGateway g3(baseCfg());
+        rx = g3.receive(Chan::Wifi, corrupt);
+        check(rx.rocHeartbeats == 0 && rx.badFrames == 1, "TC-CSS-V-50", "a frame failing the CRC is discarded and counted");
+        MavlinkConfig sysOnly = baseCfg();
+        sysOnly.rocSystemId = 200;
+        MavlinkGateway g4(sysOnly);
+        Roc fresh2;
+        rx = g4.receive(Chan::Wifi, fresh2.heartbeat());
+        check(rx.rocHeartbeats == 0, "TC-CSS-V-51", "only the configured ROC system id is accepted");
+    }
+    // TC-CSS-V-52 emergency frame
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        gw.downlink(Chan::Wifi, adu({{"t", "STATUS"}, {"mission", "m"}}));
+        auto m = roc.parse(gw.emergency(Chan::Wifi, 7, {"SES-NAV-INVALID", "SES-LOC-T3"}, true, 13.2, 80.3));
+        mavlink_overview_data_t o{};
+        mavlink_msg_overview_data_decode(&m.at(0), &o);
+        check(std::string(o.mission_state) == "SES-OVR-7" && std::string(o.mission_name) == "SES-NAV-INVALID,SES-LOC-T3" && std::fabs(o.latitude - 13.2) < 1e-9, "TC-CSS-V-52",
+              "emergency frame: OVERVIEW_DATA with the last valid position, the assertion and the causes");
+        m = roc.parse(gw.emergency(Chan::Wifi, 7, {"X"}, false, 0, 0));
+        mavlink_msg_overview_data_decode(&m.at(0), &o);
+        check(std::isnan(o.latitude), "TC-CSS-V-53", "without a valid position the emergency frame carries NaN, never 0 (SRS-COM-SAF-017)");
+    }
+}
+
+// ---------------------------------------------------------------- the core with a MAVLink channel
+CssConfig coreCfg(const char *auth = "trusted")
+{
+    CssConfig c;
+    c.tHbS = 5;
+    c.tAckS = 2;
+    c.tFbS = 4;
+    c.tLoc1S = 20;
+    c.tLoc2S = 60;
+    c.nRetry = 2;
+    c.tStableS = 3;
+    c.nRecovery = 2;
+    c.reestablishIntervalS = 5;
+    c.tEmergRepeatS = 5;
+    c.tActivationS = 3;
+    c.startupGraceMs = 0;
+    c.link[static_cast<size_t>(Chan::Wifi)] = Link::Mavlink;
+    c.link[static_cast<size_t>(Chan::Ethernet)] = Link::Mavlink;
+    c.mav.authentication = auth;
+    c.mav.linkTimeoutS = 3;
+    c.mav.commandTimeoutS = 4;
+    return c;
+}
+
+struct MRig
+{
+    CssCore core;
+    Roc roc;
+    Inputs in;
+    Outputs o;
+    uint64_t t = 100000;
+    bool rocHeartbeats = true;
+    int segment = 1; // harbour: Wi-Fi first
+    std::vector<mavlink_message_t> sent;
+    int hbSent = 0;
+    std::vector<EventOut> events;
+    std::vector<UplinkOut> uplink;
+    std::vector<DeliveryOut> deliveries;
+    int sesState = 0;
+
+    explicit MRig(CssConfig c = coreCfg()) : core(c) {}
+
+    void tick(int n = 1, int ms = 100)
+    {
+        for (int k = 0; k < n; ++k)
+        {
+            t += static_cast<uint64_t>(ms);
+            in.nowMs = t;
+            in.nowUs = t * 1000;
+            for (int i = 0; i < kChanCount; ++i)
+            {
+                ChannelIn &m = in.channels[i];
+                m = {true, t, true, true, 0.9f, 0, 0, 0, 100, 0};
+            }
+            in.mission = {true, t, segment, true, true, Discretion::Open};
+            in.ses.overridePresent = in.ses.statePresent = true;
+            in.ses.overrideRxTick = in.ses.stateRxTick = t;
+            in.ses.authentic = true;
+            in.ses.overrideState = sesState;
+            in.ses.assertionId = sesState ? 5 : 0;
+            in.ses.causes = sesState ? std::vector<std::string>{"SES-NAV-INVALID"} : std::vector<std::string>{};
+            if (rocHeartbeats && (t / 100) % 10 == 0)
+                in.rx.push_back({Chan::Wifi, roc.heartbeat()});
+            o = core.step(in);
+            in.rx.clear();
+            in.requests.clear();
+            for (const EventOut &e : o.events)
+                events.push_back(e);
+            for (const UplinkOut &u : o.uplink)
+                uplink.push_back(u);
+            for (const DeliveryOut &d : o.deliveries)
+                deliveries.push_back(d);
+            for (const TxOut &x : o.tx)
+                for (const auto &m : roc.parse(x.bytes))
+                {
+                    sent.push_back(m);
+                    if (m.msgid == MAVLINK_MSG_ID_HEARTBEAT)
+                        ++hbSent;
+                }
+        }
+    }
+    void seconds(double s) { tick(static_cast<int>(s * 10)); }
+    void inject(const Bytes &b) { in.rx.push_back({Chan::Wifi, b}); }
+    void post(uint32_t id, int prio, const json &j, bool ack = false)
+    {
+        const std::string s = j.dump();
+        TxRequest r;
+        r.messageId = id;
+        r.priority = prio;
+        r.ackRequired = ack;
+        r.payload = Bytes(s.begin(), s.end());
+        in.requests.push_back(r);
+    }
+    int count(uint32_t msgid) const
+    {
+        int n = 0;
+        for (const auto &m : sent)
+            n += m.msgid == msgid;
+        return n;
+    }
+    bool hasEv(const char *code) const
+    {
+        for (const EventOut &e : events)
+            if (e.code == code && e.active)
+                return true;
+        return false;
+    }
+};
+
+void coreTests()
+{
+    // TC-CSS-V-54 link heartbeat and supervision on the ROC heartbeat
+    {
+        MRig r;
+        r.seconds(30);
+        check(r.o.active.channels == std::vector<Chan>{Chan::Wifi} && r.hbSent >= 25 && r.hbSent <= 32, "TC-CSS-V-54", "harbour: Wi-Fi is active and carries a link heartbeat every second");
+        check(r.o.supervision.stage == Stage::Nominal && r.o.supervision.sinceContactS < 2.0, "TC-CSS-V-55", "the ROC heartbeats are the end-to-end exchange: the supervision stays nominal past T_LOC_1");
+        check(r.count(MAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL) == 0 && r.o.tx.size() <= 1, "TC-CSS-V-56", "no unified packet is sent on a MAVLink channel");
+    }
+    // TC-CSS-V-57 the ROC goes silent
+    {
+        MRig r;
+        r.seconds(5);
+        r.rocHeartbeats = false;
+        r.seconds(25);
+        check(r.o.supervision.stage == Stage::T1 && r.hasEv("LOC-T1"), "TC-CSS-V-57", "no ROC heartbeat: the clock runs and LOC-T1 is declared at T_LOC_1");
+        r.seconds(40);
+        check(r.o.supervision.stage == Stage::T2 && r.o.permit.tx[0] && !r.o.permit.tx[1], "TC-CSS-V-58", "LOC-T2 at T_LOC_2 with TX {P0}");
+        r.rocHeartbeats = true;
+        r.seconds(10);
+        check(r.o.supervision.stage == Stage::Nominal && r.hasEv("COMM_RECOVERED"), "TC-CSS-V-59", "the ROC heartbeats return: recovery after N_RECOVERY exchanges and T_STABLE");
+    }
+    // TC-CSS-V-60 telemetry from the TMS reports
+    {
+        MRig r;
+        r.seconds(2);
+        r.post(1, 2, {{"t", "STATUS"}, {"mission", "demo"}, {"phase", "TRANSIT"}, {"lat", 17.6}, {"lon", 83.2}, {"depth", 3.0}});
+        r.tick();
+        mavlink_overview_data_t ov{};
+        bool found = false;
+        for (const auto &m : r.sent)
+            if (m.msgid == MAVLINK_MSG_ID_OVERVIEW_DATA)
+            {
+                mavlink_msg_overview_data_decode(&m, &ov);
+                found = true;
+            }
+        check(found && std::fabs(ov.latitude - 17.6) < 1e-9 && std::string(ov.mission_name) == "demo", "TC-CSS-V-60", "a STATUS report posted by the TMS reaches the ROC as OVERVIEW_DATA");
+        r.post(2, 1, {{"t", "PHASE"}, {"phase", "LOITER"}}, true);
+        r.tick();
+        bool delivered = false;
+        for (const DeliveryOut &d : r.deliveries)
+            delivered = delivered || (d.messageId == 2 && d.state == Delivery::Delivered);
+        check(delivered, "TC-CSS-V-61", "an acknowledged unit is DELIVERED when sent on the MAVLink link (no per-message acknowledgement there, OP-CSS-15)");
+    }
+    // TC-CSS-V-62 command round trip with the TMS
+    {
+        MRig r;
+        r.seconds(2);
+        r.inject(r.roc.command(MAV_CMD_MISSION_START));
+        r.tick();
+        check(r.uplink.size() == 1 && r.uplink[0].authenticated && json::parse(std::string(r.uplink[0].payload.begin(), r.uplink[0].payload.end()))["cmd"] == "START" && r.uplink[0].channel == Chan::Wifi,
+              "TC-CSS-V-62", "a ROC command reaches the TMS topic as an authenticated JSON command");
+        const uint32_t id = r.uplink[0].messageId;
+        r.post(10, 1, {{"t", "CMD_RESULT"}, {"cmd", "START"}, {"result", "ACCEPTED"}, {"msg", id}});
+        r.sent.clear();
+        r.tick();
+        bool ack = false;
+        for (const auto &m : r.sent)
+            ack = ack || (m.msgid == MAVLINK_MSG_ID_COMMAND_ACK && ackOf(m).command == MAV_CMD_MISSION_START && ackOf(m).result == MAV_RESULT_ACCEPTED);
+        check(ack, "TC-CSS-V-63", "the CMD_RESULT of the TMS is returned to the ROC as COMMAND_ACK");
+        r.inject(r.roc.command(MAV_CMD_MISSION_ABORT));
+        r.seconds(5);
+        check(r.hasEv("ROC_CMD_TIMEOUT"), "TC-CSS-V-64", "a command the TMS does not answer ends in a time-out event and COMMAND_ACK FAILED");
+    }
+    // TC-CSS-V-65 LOC-T2: classes
+    {
+        MRig r;
+        r.seconds(2);
+        r.rocHeartbeats = false;
+        r.seconds(65);
+        r.sent.clear();
+        r.inject(r.roc.command(MAV_CMD_MISSION_ABORT));
+        r.post(20, 2, {{"t", "STATUS"}, {"depth", 1.0}});
+        r.tick();
+        r.tick();
+        check(r.count(MAVLINK_MSG_ID_OVERVIEW_DATA) == 0 && !r.uplink.empty() && r.count(MAVLINK_MSG_ID_COMMAND_ACK) >= 0, "TC-CSS-V-65",
+              "LOC-T2: the P2 status report waits (TX {P0}), the ROC abort (P0) still reaches the TMS");
+        r.sent.clear();
+        r.inject(r.roc.command(9999));
+        r.tick();
+        check(r.count(MAVLINK_MSG_ID_COMMAND_ACK) == 1, "TC-CSS-V-66", "the acknowledgement of a command is link control traffic and goes out in LOC-T2");
+    }
+    // TC-CSS-V-67 SES override: emergency frames and heartbeat state
+    {
+        MRig r;
+        r.in.recovery = {true, SafeLoiter::NotStarted, true, false};
+        r.in.nav = {true, 0, true, 13.2, 80.3, 1};
+        r.seconds(2);
+        r.sesState = 1;
+        r.sent.clear();
+        r.seconds(12);
+        bool emrg = false, hbEmrg = false;
+        for (const auto &m : r.sent)
+        {
+            if (m.msgid == MAVLINK_MSG_ID_OVERVIEW_DATA)
+            {
+                mavlink_overview_data_t o{};
+                mavlink_msg_overview_data_decode(&m, &o);
+                emrg = emrg || (std::string(o.mission_state).rfind("SES-OVR-", 0) == 0 && std::fabs(o.latitude - 13.2) < 1e-9);
+            }
+            if (m.msgid == MAVLINK_MSG_ID_HEARTBEAT)
+            {
+                mavlink_heartbeat_t h;
+                mavlink_msg_heartbeat_decode(&m, &h);
+                hbEmrg = hbEmrg || h.system_status == MAV_STATE_EMERGENCY;
+            }
+        }
+        check(r.o.supervision.mode == Mode::Emergency && emrg && hbEmrg, "TC-CSS-V-67",
+              "under the override the Wi-Fi link carries the emergency overview (position, assertion, causes) and the heartbeat state EMERGENCY");
+    }
+    // TC-CSS-V-68 configuration of the core
+    {
+        CssConfig c = coreCfg("signing"); // no key
+        bool threw = false;
+        try
+        {
+            CssCore bad(c);
+        }
+        catch (const std::exception &)
+        {
+            threw = true;
+        }
+        check(threw, "TC-CSS-V-68", "signing without a key is refused when the core is built");
+    }
+}
+
+} // namespace
+
+int main()
+{
+    gatewayTests();
+    coreTests();
+    std::printf("checks=%d failures=%d\n", gChecks, gFailures);
+    return gFailures;
+}

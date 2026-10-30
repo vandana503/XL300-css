@@ -8,6 +8,7 @@
 #include "core/CssCore.hpp"
 #include "io/ConfigLoad.hpp"
 #include "io/Mapping.hpp"
+#include "io/MavlinkLinks.hpp"
 #include "io/SimChannels.hpp"
 #include "xl300/Banner.hpp"
 #include "xl300/Dds.hpp"
@@ -56,6 +57,7 @@ class CssApp
 
     CssCore core_;
     SimChannels sim_;
+    std::unique_ptr<MavlinkLinks> links_; // real UDP links of the MAVLink channels (drivers.mavlink.enabled)
     Inputs inputs_;
     struct AcousticLink
     {
@@ -77,6 +79,8 @@ class CssApp
     void reportHealth(const Outputs &o);
     void acousticMetrics(uint64_t tick);
     void shutdown();
+    void logLinkChanges();
+    void logMedia() const;
 };
 
 } // namespace css

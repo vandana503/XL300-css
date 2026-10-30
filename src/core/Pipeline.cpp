@@ -192,6 +192,23 @@ void Pipeline::dropMessage(uint32_t messageId)
         q.erase(std::remove_if(q.begin(), q.end(), [&](const Unit &u) { return u.messageId == messageId; }), q.end());
 }
 
+bool Pipeline::nextUnit(const std::array<bool, kPrioCount> &txPermit, uint32_t &messageId, Prio &priority, bool &ackRequired, Bytes &payload)
+{
+    for (int k = 0; k < kPrioCount; ++k)
+    {
+        if (q_[k].empty() || !txPermit[k])
+            continue;
+        Unit &u = q_[k].front();
+        messageId = u.messageId;
+        priority = u.priority;
+        ackRequired = u.ackRequired;
+        payload.assign(u.payload.begin() + static_cast<long>(u.offset), u.payload.end());
+        q_[k].pop_front();
+        return true;
+    }
+    return false;
+}
+
 bool Pipeline::control(PType type, Prio prio, uint32_t packetId, uint32_t messageId, const Bytes &payload, Chan channel, Bytes &raw,
                        bool &cipherFault)
 {

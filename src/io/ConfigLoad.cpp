@@ -1,8 +1,11 @@
 #include "ConfigLoad.hpp"
 
+#include "core/MavlinkGateway.hpp"
 #include "xl300/Shutdown.hpp"
 
+#include <arpa/inet.h>
 #include <fstream>
+#include <netinet/in.h>
 #include <nlohmann/json.hpp>
 #include <sstream>
 #include <stdexcept>
@@ -11,6 +14,8 @@ using json = nlohmann::json;
 
 namespace css {
 namespace {
+
+bool isComment(const std::string &key) { return !key.empty() && key[0] == '_'; } // "_comment" keys describe the file and are ignored
 
 Mode modeFromName(const std::string &n)
 {
@@ -51,6 +56,18 @@ ChannelThresholds thresholdsOf(const json &j, ChannelThresholds t)
     if (t.maxLatencyMs <= 0 || t.degradedLossPct < 0 || t.unavailableLossPct < t.degradedLossPct || t.unavailableLossPct > 100)
         throw std::runtime_error("thresholds: latency > 0 and 0 <= degraded_loss_pct <= unavailable_loss_pct <= 100 required");
     return t;
+}
+
+void splitEndpoint(const std::string &text, std::string &ip, uint16_t &port)
+{
+    const size_t colon = text.rfind(':');
+    if (colon == std::string::npos)
+        throw std::runtime_error("endpoint must be ip:port: " + text);
+    ip = text.substr(0, colon);
+    const int p = std::stoi(text.substr(colon + 1));
+    if (p < 1 || p > 65535)
+        throw std::runtime_error("port out of range in " + text);
+    port = static_cast<uint16_t>(p);
 }
 
 AppConfig fromJson(const json &j)
@@ -96,10 +113,12 @@ AppConfig fromJson(const json &j)
         c.thresholds = thresholdsOf(j["thresholds"], c.thresholds);
     if (j.contains("channel_thresholds"))
         for (auto it = j["channel_thresholds"].begin(); it != j["channel_thresholds"].end(); ++it)
-            c.channelThresholds[chanOf(it.key())] = thresholdsOf(it.value(), c.thresholds);
+            if (!isComment(it.key()))
+                c.channelThresholds[chanOf(it.key())] = thresholdsOf(it.value(), c.thresholds);
     if (j.contains("policy"))
         for (auto it = j["policy"].begin(); it != j["policy"].end(); ++it)
-            c.policy[modeFromName(it.key())] = chanList(it.value());
+            if (!isComment(it.key()))
+                c.policy[modeFromName(it.key())] = chanList(it.value());
     if (j.contains("emergency_set"))
     {
         const json &e = j["emergency_set"];
@@ -110,10 +129,12 @@ AppConfig fromJson(const json &j)
     }
     if (j.contains("mtu"))
         for (auto it = j["mtu"].begin(); it != j["mtu"].end(); ++it)
-            c.mtu[static_cast<size_t>(chanOf(it.key()))] = it.value().get<size_t>();
+            if (!isComment(it.key()))
+                c.mtu[static_cast<size_t>(chanOf(it.key()))] = it.value().get<size_t>();
     if (j.contains("bitrate"))
         for (auto it = j["bitrate"].begin(); it != j["bitrate"].end(); ++it)
-            c.bitrate[static_cast<size_t>(chanOf(it.key()))] = it.value().get<double>();
+            if (!isComment(it.key()))
+                c.bitrate[static_cast<size_t>(chanOf(it.key()))] = it.value().get<double>();
     if (j.contains("acoustic_slots"))
     {
         c.acousticSlots.clear();
@@ -124,6 +145,32 @@ AppConfig fromJson(const json &j)
                 throw std::runtime_error("acoustic_slots: use must be POSITIONING, MESSAGING or IDLE");
             c.acousticSlots.push_back({use, s.value("duration_ms", 0u)});
         }
+    }
+    if (j.contains("mavlink"))
+    {
+        const json &m = j["mavlink"];
+        MavlinkConfig &mc = c.mav;
+        mc.systemId = static_cast<uint8_t>(m.value("system_id", static_cast<int>(mc.systemId)));
+        mc.componentId = static_cast<uint8_t>(m.value("component_id", static_cast<int>(mc.componentId)));
+        mc.rocSystemId = static_cast<uint8_t>(m.value("roc_system_id", static_cast<int>(mc.rocSystemId)));
+        mc.vehicleType = static_cast<uint8_t>(m.value("vehicle_type", static_cast<int>(mc.vehicleType)));
+        mc.heartbeatPeriodS = m.value("heartbeat_period_s", mc.heartbeatPeriodS);
+        mc.linkTimeoutS = m.value("link_timeout_s", mc.linkTimeoutS);
+        mc.commandTimeoutS = m.value("command_timeout_s", mc.commandTimeoutS);
+        mc.authentication = m.value("authentication", mc.authentication);
+        mc.signingKeyHex = xl300::common::envOr("CSS_MAVLINK_KEY", m.value("signing_key_hex", mc.signingKeyHex)); // the key stays out of the file
+        mc.rocHeartbeatIsExchange = m.value("roc_heartbeat_is_exchange", mc.rocHeartbeatIsExchange);
+        mc.unknownAsNan = m.value("unknown_as_nan", mc.unknownAsNan);
+        mc.missionDir = xl300::common::envOr("CSS_MISSION_DIR", m.value("mission_dir", mc.missionDir));
+        mc.maxMissionBytes = m.value("max_mission_bytes", mc.maxMissionBytes);
+        mc.uplinkUnitBytes = m.value("uplink_unit_bytes", mc.uplinkUnitBytes);
+        if (m.contains("channels"))
+            for (const json &n : m["channels"])
+                c.link[static_cast<size_t>(chanOf(n.get<std::string>()))] = Link::Mavlink;
+        if (mc.heartbeatPeriodS <= 0 || mc.linkTimeoutS <= mc.heartbeatPeriodS || mc.commandTimeoutS <= 0)
+            throw std::runtime_error("mavlink: heartbeat_period_s > 0, link_timeout_s > heartbeat_period_s and command_timeout_s > 0 required");
+        if (mc.uplinkUnitBytes < 256 || mc.uplinkUnitBytes > 4096)
+            throw std::runtime_error("mavlink.uplink_unit_bytes must be 256 .. 4096 (UplinkMessage.payload)");
     }
     if (j.contains("drivers"))
     {
@@ -137,17 +184,79 @@ AppConfig fromJson(const json &j)
         if (d.contains("channels"))
             for (auto it = d["channels"].begin(); it != d["channels"].end(); ++it)
             {
+                if (isComment(it.key()))
+                    continue;
+                const Chan c = chanOf(it.key());
                 DriverConfig::Sim s;
                 s.up = it.value().value("up", s.up);
                 s.quality = it.value().value("quality", s.quality);
                 s.latencyMs = it.value().value("latency_ms", s.latencyMs);
                 s.lossPct = it.value().value("loss_pct", s.lossPct);
-                dc.channels[chanOf(it.key())] = s;
+                dc.channels[c] = s;
+                DriverConfig::ChannelSetting &cs = dc.settings[c];
+                cs.backend = it.value().value("backend", std::string());
+                if (it.value().contains("roc_answers"))
+                    cs.rocAnswers = it.value()["roc_answers"].get<bool>();
+                if (it.value().contains("roc_ack"))
+                    cs.rocAck = it.value()["roc_ack"].get<bool>();
             }
+        if (d.contains("mavlink"))
+        {
+            const json &mv = d["mavlink"];
+            dc.mavlinkEnabled = mv.value("enabled", dc.mavlinkEnabled);
+            if (mv.contains("links"))
+                for (auto it = mv["links"].begin(); it != mv["links"].end(); ++it)
+                {
+                    if (isComment(it.key()))
+                        continue;
+                    DriverConfig::UdpLink l;
+                    if (it.value().contains("platform"))
+                        splitEndpoint(it.value()["platform"].get<std::string>(), l.platformIp, l.platformPort);
+                    if (it.value().contains("roc"))
+                        splitEndpoint(it.value()["roc"].get<std::string>(), l.rocIp, l.rocPort);
+                    l.learnPeer = it.value().value("learn_peer", l.learnPeer);
+                    l.enabled = it.value().value("enabled", l.enabled);
+                    in_addr probe{};
+                    if (l.platformIp != "0.0.0.0" && ::inet_pton(AF_INET, l.platformIp.c_str(), &probe) != 1)
+                        throw std::runtime_error("drivers.mavlink.links." + it.key() + ".platform is not an IPv4 address: " + l.platformIp);
+                    if (l.rocIp != "auto" && ::inet_pton(AF_INET, l.rocIp.c_str(), &probe) != 1)
+                        throw std::runtime_error("drivers.mavlink.links." + it.key() + ".roc is not an IPv4 address (or auto): " + l.rocIp);
+                    if (l.rocIp == "auto" && !l.learnPeer)
+                        throw std::runtime_error("drivers.mavlink.links." + it.key() + ": roc auto needs learn_peer");
+                    dc.mavlinkLinks[chanOf(it.key())] = l;
+                }
+        }
         if (dc.backend != "sim" && dc.backend != "none")
             throw std::runtime_error("drivers.backend must be sim or none");
     }
 
+    bool anyMavlink = false;
+    for (Link l : c.link)
+        anyMavlink = anyMavlink || l == Link::Mavlink;
+    if (anyMavlink)
+    {
+        const MavlinkGateway probe(c.mav); // authentication mode and signing key are checked here, at load (SR-19)
+        if (!probe.valid())
+            throw std::runtime_error(probe.error() + " (the key comes from CSS_MAVLINK_KEY or mavlink.signing_key_hex)");
+    }
+    for (int i = 0; i < kChanCount; ++i)
+    {
+        const Chan ch = static_cast<Chan>(i);
+        if (ch == Chan::EmergencyBeacon)
+            continue;
+        const auto it = a.drivers.settings.find(ch);
+        const std::string own = it == a.drivers.settings.end() ? std::string() : it->second.backend;
+        const bool ipLink = c.link[static_cast<size_t>(i)] == Link::Mavlink;
+        if (!own.empty())
+        {
+            const bool ok = isAcoustic(ch) ? (own == "sim" || own == "usbl") : (own == "sim" || own == "none" || (own == "mavlink" && ipLink));
+            if (!ok)
+                throw std::runtime_error(std::string("drivers.channels.") + toName(ch) + ".backend '" + own +
+                                         "' is not valid for this channel: sim or none (acoustic: sim or usbl; MAVLink channel: also mavlink)");
+        }
+        if (channelBackend(c, a.drivers, ch) == "mavlink" && !a.drivers.mavlinkLinks.count(ch))
+            throw std::runtime_error(std::string("drivers.mavlink.links has no entry for the MAVLink channel ") + toName(ch));
+    }
     if (c.controlPeriodMs < 20 || c.controlPeriodMs > 500)
         throw std::runtime_error("control_period_ms must be 20 .. 500");
     if (c.contextStaleMs < 2000 || c.channelStaleMs < 2000)
@@ -183,6 +292,40 @@ AppConfig fromJson(const json &j)
 }
 
 } // namespace
+
+std::string channelBackend(const CssConfig &cfg, const DriverConfig &drv, Chan c)
+{
+    if (c == Chan::EmergencyBeacon)
+        return "none";
+    const auto it = drv.settings.find(c);
+    if (it != drv.settings.end() && !it->second.backend.empty())
+        return it->second.backend;
+    if (cfg.link[static_cast<size_t>(c)] == Link::Mavlink)
+        return drv.mavlinkEnabled ? "mavlink" : drv.backend;
+    if (isAcoustic(c))
+        return drv.backend == "sim" && drv.acousticLoopback ? "sim" : "usbl";
+    return drv.backend;
+}
+
+bool channelRocAnswers(const DriverConfig &drv, Chan c)
+{
+    const auto it = drv.settings.find(c);
+    return it != drv.settings.end() && it->second.rocAnswers ? *it->second.rocAnswers : drv.rocAnswers;
+}
+
+bool channelRocAck(const DriverConfig &drv, Chan c)
+{
+    const auto it = drv.settings.find(c);
+    return it != drv.settings.end() && it->second.rocAck ? *it->second.rocAck : drv.rocAck;
+}
+
+bool anyMavlinkLink(const CssConfig &cfg, const DriverConfig &drv)
+{
+    for (int i = 0; i < kChanCount; ++i)
+        if (channelBackend(cfg, drv, static_cast<Chan>(i)) == "mavlink")
+            return true;
+    return false;
+}
 
 AppConfig parseConfig(const std::string &text)
 {

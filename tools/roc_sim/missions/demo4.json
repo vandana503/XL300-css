@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "id": "demo4",
+  "name": "demo4",
+  "savedAt": "2026-08-25T09:47:03.568Z",
+  "savedBy": "operator",
+  "controlMode": "standby",
+  "activeTool": "route",
+  "segments": {
+    "mission": [
+      {
+        "id": "1",
+        "lat": "17.6074",
+        "lon": "83.2231",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      },
+      {
+        "id": "2",
+        "lat": "17.5931",
+        "lon": "83.2289",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      },
+      {
+        "id": "3",
+        "lat": "17.6001",
+        "lon": "83.2383",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      },
+      {
+        "id": "4",
+        "lat": "17.5856",
+        "lon": "83.2376",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      },
+      {
+        "id": "5",
+        "lat": "17.5836",
+        "lon": "83.2475",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      },
+      {
+        "id": "6",
+        "lat": "17.5727",
+        "lon": "83.2428",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      }
+    ],
+    "geofence": [
+      {
+        "id": "1",
+        "lat": "17.6162",
+        "lon": "83.2171",
+        "payloads": [],
+        "rules": []
+      },
+      {
+        "id": "2",
+        "lat": "17.5822",
+        "lon": "83.2043",
+        "payloads": [],
+        "rules": []
+      },
+      {
+        "id": "3",
+        "lat": "17.5523",
+        "lon": "83.2459",
+        "payloads": [],
+        "rules": []
+      },
+      {
+        "id": "4",
+        "lat": "17.5767",
+        "lon": "83.2895",
+        "payloads": [],
+        "rules": []
+      },
+      {
+        "id": "5",
+        "lat": "17.6151",
+        "lon": "83.2711",
+        "payloads": [],
+        "rules": []
+      },
+      {
+        "id": "6",
+        "lat": "17.6241",
+        "lon": "83.2499",
+        "payloads": [],
+        "rules": []
+      }
+    ],
+    "exclude": [
+      {
+        "id": "1",
+        "points": [
+          {
+            "lat": "17.5824",
+            "lon": "83.2224"
+          },
+          {
+            "lat": "17.5630",
+            "lon": "83.2023"
+          },
+          {
+            "lat": "17.5367",
+            "lon": "83.2322"
+          },
+          {
+            "lat": "17.5605",
+            "lon": "83.2379"
+          }
+        ]
+      },
+      {
+        "id": "2",
+        "points": [
+          {
+            "lat": "17.6012",
+            "lon": "83.2683"
+          },
+          {
+            "lat": "17.5658",
+            "lon": "83.2714"
+          },
+          {
+            "lat": "17.5796",
+            "lon": "83.2888"
+          },
+          {
+            "lat": "17.6025",
+            "lon": "83.2770"
+          }
+        ]
+      }
+    ]
+  },
+  "missionPoints": {
+    "homePoint": {
+      "lat": "13.3106",
+      "lon": "80.3502"
+    },
+    "safeHavens": [
+      {
+        "id": "1",
+        "lat": "17.6089",
+        "lon": "83.2996",
+        "depth": "2"
+      },
+      {
+        "id": "2",
+        "lat": "17.6158",
+        "lon": "83.3188",
+        "depth": "2"
+      },
+      {
+        "id": "3",
+        "lat": "17.5756",
+        "lon": "83.3141",
+        "depth": "2"
+      }
+    ]
+  }
+}

@@ -3,10 +3,17 @@
 #include "ConfigLoad.hpp"
 #include "LatchStore.hpp"
 #include "Mapping.hpp"
+#include "MavlinkLinks.hpp"
+#include "RocPeer.hpp"
 #include "SimChannels.hpp"
 #include "core/CssCore.hpp"
 
+#include <arpa/inet.h>
 #include <cstdio>
+#include <cstdlib>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <fstream>
 #include <stdexcept>
 #include <string>
@@ -45,6 +52,7 @@ bool refused(const std::string &json)
 
 int main()
 {
+    setenv("CSS_MAVLINK_KEY", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", 1); // the bench key; the shipped file has none
     // TC-CSS-M-01 the shipped configuration loads with the SAD values
     {
         const AppConfig a = loadConfig(CSS_CONFIG_PATH);
@@ -270,7 +278,7 @@ int main()
         std::ofstream("/tmp/css_latch_test/sim.json") << "{\"roc_answers\": false, \"channels\": {\"SATCOM\": {\"up\": false}}}";
         sim.poll(5000);
         sim.fill(in, 5000);
-        check(!in.channels[static_cast<size_t>(Chan::Satcom)].registered && !sim.rocAnswers(), "TC-CSS-M-38", "control file read: SATCOM down, ROC silent");
+        check(!in.channels[static_cast<size_t>(Chan::Satcom)].registered && !sim.rocAnswers(Chan::Satcom), "TC-CSS-M-38", "control file read: SATCOM down, ROC silent");
         // power request: powered after the delay
         sim.applyPower({Chan::Mesh, false, "test"}, 5000);
         sim.fill(in, 5000);
@@ -306,6 +314,174 @@ int main()
         }
         check(o.supervision.stage == Stage::Nominal && o.supervision.sinceContactS < 6.0 && !o.active.channels.empty() && o.active.channels[0] == Chan::Satcom, "TC-CSS-M-40",
               "core with the simulated ROC for one simulated minute: heartbeats answered, nominal on SATCOM");
+    }
+
+    // TC-CSS-M-41 MAVLink configuration
+    {
+        const AppConfig a = loadConfig(CSS_CONFIG_PATH);
+        const CssConfig &c = a.core;
+        check(c.link[static_cast<size_t>(Chan::Wifi)] == Link::Mavlink && c.link[static_cast<size_t>(Chan::Ethernet)] == Link::Mavlink && c.link[static_cast<size_t>(Chan::RfLos)] == Link::Mavlink &&
+                  c.link[static_cast<size_t>(Chan::Satcom)] == Link::Unified && c.link[static_cast<size_t>(Chan::Acoustic1)] == Link::Unified,
+              "TC-CSS-M-41", "Wi-Fi, Ethernet and RF are MAVLink channels, SATCOM and acoustic keep the unified packet");
+        check(c.mav.authentication == "signing" && c.mav.signingKeyHex.size() == 64 && c.mav.systemId == 1 && c.mav.heartbeatPeriodS == 1.0 && c.mav.uplinkUnitBytes == 4096, "TC-CSS-M-42",
+              "MAVLink settings: signing with the key from CSS_MAVLINK_KEY, system 1, heartbeat 1 s, uplink unit 4096");
+        check(a.drivers.mavlinkLinks.at(Chan::Wifi).platformPort == 1245 && a.drivers.mavlinkLinks.at(Chan::Wifi).rocPort == 1234 && !a.drivers.mavlinkLinks.at(Chan::Wifi).rocIp.empty() &&
+                  a.drivers.mavlinkLinks.count(Chan::Ethernet) && a.drivers.mavlinkLinks.count(Chan::RfLos),
+              "TC-CSS-M-43", "UDP link entries for the three MAVLink channels with the ports of the old CSS (platform 1245, ROC 1234); the addresses are the deployment's");
+        const bool bad = refused("{\"mavlink\": {\"channels\": [\"WIFI\"], \"authentication\": \"bogus\"}}") && 
+                         refused("{\"mavlink\": {\"channels\": [\"WIFI\"], \"heartbeat_period_s\": 5, \"link_timeout_s\": 3}}") &&
+                         refused("{\"mavlink\": {\"channels\": [\"WIFI\"], \"uplink_unit_bytes\": 100}}") && refused("{\"mavlink\": {\"channels\": [\"LASER\"]}}") &&
+                         refused("{\"mavlink\": {\"channels\": [\"WIFI\"]}, \"drivers\": {\"mavlink\": {\"enabled\": true, \"links\": {}}}}") &&
+                         refused("{\"mavlink\": {\"channels\": [\"WIFI\"]}, \"drivers\": {\"mavlink\": {\"enabled\": true, \"links\": {\"WIFI\": {\"roc\": \"nonsense\"}}}}}");
+        check(bad, "TC-CSS-M-44", "MAVLink configuration errors are refused at load: bad mode or key, timing, unit size, unknown channel, missing link entry, bad endpoint");
+        unsetenv("CSS_MAVLINK_KEY");
+        const bool shortKey = refused("{\"mavlink\": {\"channels\": [\"WIFI\"], \"signing_key_hex\": \"00\"}}");
+        const bool noKey = shortKey && refused("{\"mavlink\": {\"channels\": [\"WIFI\"], \"authentication\": \"signing\"}}");
+        setenv("CSS_MAVLINK_KEY", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", 1);
+        check(noKey, "TC-CSS-M-45", "signing without a key (neither CSS_MAVLINK_KEY nor the file), or with a key of the wrong length, is refused at start");
+    }
+    // TC-CSS-M-46 UDP links on the loopback
+    {
+        AppConfig a = loadConfig(CSS_CONFIG_PATH);
+        a.drivers.mavlinkEnabled = true;
+        a.drivers.mavlinkLinks.clear();
+        DriverConfig::UdpLink l;
+        l.platformIp = "127.0.0.1";
+        l.platformPort = 41245;
+        l.rocIp = "127.0.0.1";
+        l.rocPort = 41234;
+        a.drivers.mavlinkLinks[Chan::Wifi] = l;
+        MavlinkLinks links(a.core, a.drivers);
+        const bool opened = links.open(1000) == 1 && links.state(Chan::Wifi) == MavlinkLinks::State::Bound;
+        check(opened && links.handles(Chan::Wifi) && !links.handles(Chan::Ethernet), "TC-CSS-M-46", "the UDP link of the Wi-Fi channel opens on the platform address");
+        const int roc = ::socket(AF_INET, SOCK_DGRAM, 0);
+        sockaddr_in me{};
+        me.sin_family = AF_INET;
+        me.sin_port = htons(41234);
+        ::inet_pton(AF_INET, "127.0.0.1", &me.sin_addr);
+        ::bind(roc, reinterpret_cast<sockaddr *>(&me), sizeof me);
+        timeval tv{0, 200000};
+        ::setsockopt(roc, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        Inputs in;
+        links.poll(1000, in);
+        check(in.channels[static_cast<size_t>(Chan::Wifi)].present && in.channels[static_cast<size_t>(Chan::Wifi)].powered && in.channels[static_cast<size_t>(Chan::Wifi)].quality < 0.5f && in.rx.empty(),
+              "TC-CSS-M-47", "before the ROC is heard the link is usable but unproven (low quality)");
+        RocPeer peer(a.core.mav.signingKeyHex);
+        const Bytes hb = peer.heartbeat();
+        sockaddr_in to{};
+        to.sin_family = AF_INET;
+        to.sin_port = htons(41245);
+        ::inet_pton(AF_INET, "127.0.0.1", &to.sin_addr);
+        ::sendto(roc, hb.data(), hb.size(), 0, reinterpret_cast<sockaddr *>(&to), sizeof to);
+        usleep(50000);
+        links.poll(2000, in);
+        check(in.rx.size() == 1 && in.rx[0].channel == Chan::Wifi && in.rx[0].bytes == hb && in.channels[static_cast<size_t>(Chan::Wifi)].quality > 0.8f, "TC-CSS-M-48",
+              "a datagram from the ROC arrives as a packet of the channel, the link becomes proven (high quality)");
+        const bool sent = links.send(Chan::Wifi, Bytes{1, 2, 3}, 2000);
+        uint8_t buf[16];
+        const ssize_t got = ::recv(roc, buf, sizeof buf, 0);
+        check(sent && got == 3 && buf[2] == 3, "TC-CSS-M-49", "a frame for the ROC leaves the socket to the configured ROC address");
+        ::close(roc);
+    }
+    // TC-CSS-M-51 a link can be disabled; a link that cannot bind does not stop css and is retried
+    {
+        AppConfig a = loadConfig(CSS_CONFIG_PATH);
+        a.drivers.mavlinkEnabled = true;
+        a.drivers.mavlinkLinks.clear();
+        DriverConfig::UdpLink off, bad, good;
+        off.platformIp = "127.0.0.1";
+        off.platformPort = 41301;
+        off.enabled = false;
+        bad.platformIp = "203.0.113.77"; // not an address of this node
+        bad.platformPort = 41302;
+        good.platformIp = "127.0.0.1";
+        good.platformPort = 41303;
+        good.rocIp = "127.0.0.1";
+        good.rocPort = 41304;
+        a.drivers.mavlinkLinks[Chan::Wifi] = off;
+        a.drivers.mavlinkLinks[Chan::Ethernet] = bad;
+        a.drivers.mavlinkLinks[Chan::RfLos] = good;
+        MavlinkLinks links(a.core, a.drivers);
+        const int bound = links.open(1000);
+        Inputs in;
+        links.poll(1500, in);
+        const ChannelIn &w = in.channels[static_cast<size_t>(Chan::Wifi)], &e = in.channels[static_cast<size_t>(Chan::Ethernet)], &r = in.channels[static_cast<size_t>(Chan::RfLos)];
+        check(bound == 1 && links.state(Chan::Wifi) == MavlinkLinks::State::Disabled && links.state(Chan::Ethernet) == MavlinkLinks::State::Failed && links.state(Chan::RfLos) == MavlinkLinks::State::Bound &&
+                  links.failedLinks() == 1 && links.detail(Chan::Wifi) == "disabled",
+              "TC-CSS-M-51", "disabled link: no socket; unbindable link: Failed, reason kept; the other link binds - css starts anyway");
+        check(w.present && !w.powered && !e.powered && !e.registered && r.powered && r.registered, "TC-CSS-M-52",
+              "a disabled or failed link is an unpowered channel (UNAVAILABLE for the channel manager), the good one is powered");
+        const auto changes = links.takeChanges();
+        bool logged = false;
+        for (const std::string &line : changes)
+            logged = logged || line.find("Ethernet") != std::string::npos || line.find("ETHERNET") != std::string::npos;
+        check(logged && links.takeChanges().empty(), "TC-CSS-M-53", "the failure is reported once as a change line (for the log)");
+        links.poll(1500 + 2000, in);
+        check(links.takeChanges().empty(), "TC-CSS-M-54", "no retry before 5 s, no log spam");
+        links.poll(1500 + 6000, in);
+        check(links.state(Chan::Ethernet) == MavlinkLinks::State::Failed && links.takeChanges().empty(), "TC-CSS-M-55", "the retry after 5 s fails the same way without a new line");
+        check(refused("{\"mavlink\": {\"channels\": [\"WIFI\"]}, \"drivers\": {\"mavlink\": {\"enabled\": true, \"links\": {\"WIFI\": {\"platform\": \"300.1.1.1:1245\"}}}}}") &&
+                  refused("{\"mavlink\": {\"channels\": [\"WIFI\"]}, \"drivers\": {\"mavlink\": {\"enabled\": true, \"links\": {\"WIFI\": {\"roc\": \"auto\"}}}}}"),
+              "TC-CSS-M-56", "an address that is not IPv4, or roc auto without learn_peer, is refused at load");
+        const AppConfig shipped = loadConfig(CSS_CONFIG_PATH);
+        check(shipped.drivers.mavlinkLinks.size() == 3 && shipped.drivers.mavlinkLinks.at(Chan::Wifi).enabled, "TC-CSS-M-57", "every shipped link carries the enabled flag (true) and parses");
+    }
+    // TC-CSS-M-58..60 each channel has its own driver, the wrong backend for a channel is refused, roc_answers / roc_ack per channel
+    {
+        const AppConfig a = loadConfig(CSS_CONFIG_PATH);
+        check(channelBackend(a.core, a.drivers, Chan::Satcom) == "sim" && channelBackend(a.core, a.drivers, Chan::Wifi) == "mavlink" &&
+                  channelBackend(a.core, a.drivers, Chan::Acoustic1) == "sim" && channelBackend(a.core, a.drivers, Chan::Mesh) == "sim",
+              "TC-CSS-M-58", "the shipped configuration: each channel has its own driver (SATCOM, 4G, Mesh simulated, Wi-Fi and Ethernet on UDP, acoustic loopback)");
+        check(refused("{\"drivers\": {\"channels\": {\"ACOUSTIC_1\": {\"backend\": \"none\"}}}}") && refused("{\"drivers\": {\"channels\": {\"SATCOM\": {\"backend\": \"mavlink\"}}}}") &&
+                  refused("{\"drivers\": {\"channels\": {\"WIFI\": {\"backend\": \"usbl\"}}}}") && refused("{\"drivers\": {\"channels\": {\"MESH\": {\"backend\": \"modem\"}}}}"),
+              "TC-CSS-M-59", "a backend that does not fit the channel (or is unknown) is refused at load");
+        const AppConfig b = parseConfig("{\"drivers\": {\"roc_answers\": true, \"channels\": {\"MESH\": {\"roc_answers\": false, \"roc_ack\": false}, \"SATCOM\": {\"backend\": \"none\"}}}}");
+        check(channelBackend(b.core, b.drivers, Chan::Satcom) == "none" && channelRocAnswers(b.drivers, Chan::Mesh) == false && channelRocAck(b.drivers, Chan::Mesh) == false &&
+                  channelRocAnswers(b.drivers, Chan::Satcom) == true,
+              "TC-CSS-M-60", "a channel's own backend and roc flags; the other channels keep the defaults");
+    }
+    // TC-CSS-M-61 the control file: top-level roc flags apply to every channel, a channel's own keys override them
+    {
+        AppConfig a = loadConfig(CSS_CONFIG_PATH);
+        a.drivers.controlFile = "/tmp/css_latch_test/roc.json";
+        std::ofstream("/tmp/css_latch_test/roc.json") << "{\"roc_answers\": false, \"channels\": {\"SATCOM\": {\"roc_answers\": true}}}";
+        SimChannels sim(a.core, a.drivers);
+        sim.poll(1000);
+        check(sim.rocAnswers(Chan::Satcom) && !sim.rocAnswers(Chan::Mesh) && !sim.rocAnswers(Chan::Cellular4g), "TC-CSS-M-61", "control file: roc_answers false for all, SATCOM overridden to true");
+    }
+    // TC-CSS-M-50 simulated MAVLink channel: the simulated ROC signs its heartbeats, the core accepts them and stays nominal
+    {
+        AppConfig a = loadConfig(CSS_CONFIG_PATH);
+        a.core.tHbS = 5;
+        a.core.tAckS = 2;
+        a.core.startupGraceMs = 0;
+        a.drivers.mavlinkEnabled = false; // the simulated console, whatever the deployment file says
+        for (Chan c : {Chan::Wifi, Chan::Ethernet, Chan::RfLos})
+            a.drivers.settings[c].backend = "sim";
+        a.drivers.controlFile = "/tmp/css_latch_test/none2.json";
+        CssCore core(a.core);
+        SimChannels sim(a.core, a.drivers);
+        Inputs li;
+        Outputs o;
+        int uplinkTotal = 0;
+        for (uint64_t t = 1000; t < 1000 + 40000; t += 100)
+        {
+            sim.poll(t);
+            sim.fill(li, t);
+            li.mission = {true, t, 1, true, true, Discretion::Open};
+            li.ses.overridePresent = li.ses.statePresent = true;
+            li.ses.overrideRxTick = li.ses.stateRxTick = t;
+            li.ses.authentic = true;
+            for (RxPacket &p : sim.takeReplies())
+                li.rx.push_back(std::move(p));
+            li.nowMs = t;
+            li.nowUs = t * 1000;
+            o = core.step(li);
+            li.rx.clear();
+            uplinkTotal += static_cast<int>(o.uplink.size());
+        }
+        check(o.supervision.stage == Stage::Nominal && o.supervision.sinceContactS < 3.0 && !o.active.channels.empty() && o.active.channels[0] == Chan::Wifi && uplinkTotal == 0, "TC-CSS-M-50",
+              "harbour on a simulated MAVLink channel for 40 s: signed ROC heartbeats keep the supervision nominal on Wi-Fi");
     }
 
     std::printf("checks=%d failures=%d\n", gChecks, gFailures);

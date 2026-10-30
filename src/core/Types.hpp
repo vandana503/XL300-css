@@ -56,6 +56,32 @@ struct ChannelThresholds
     double unavailableLossPct = 80.0;
 };
 
+
+// Link protocol of a channel: Unified = the packet format of Pipeline.hpp (acoustic, SATCOM, 4G, Mesh); Mavlink = MAVLink 2 of the ROC
+// link (Wi-Fi, direct Ethernet, RF with Ethernet pass-through), handled by MavlinkGateway.
+enum class Link : uint8_t { Unified, Mavlink };
+
+struct MavlinkConfig
+{
+    uint8_t systemId = 1, componentId = 1; // the vehicle
+    uint8_t rocSystemId = 0;               // 0 = accept any sender system
+    uint8_t vehicleType = 12;              // MAV_TYPE_SUBMARINE
+    double heartbeatPeriodS = 1.0;         // link heartbeat on a MAVLink channel
+    double linkTimeoutS = 5.0;             // no ROC heartbeat for this long: the link is not proven (a failed exchange)
+    double commandTimeoutS = 10.0;         // no TMS answer to a ROC command: COMMAND_ACK FAILED
+    // authentication of the uplink (the TMS accepts authenticated commands only):
+    //   signing  MAVLink 2 signature required (key below); unsigned frames are rejected
+    //   trusted  unsigned frames accepted on a controlled interface and marked authenticated (bench, direct cable); a signature present must be valid
+    //   none     frames accepted but never marked authenticated: the TMS ignores the commands, telemetry still flows
+    std::string authentication = "signing";
+    std::string signingKeyHex;             // 64 hex characters (32 bytes)
+    bool rocHeartbeatIsExchange = true;    // a ROC heartbeat is the end-to-end exchange of the supervision clock
+    bool unknownAsNan = true;              // telemetry without a value is NaN (MAVLink convention); false = 0 (the old CSS)
+    std::string missionDir;                // mission files received by FTP are stored here (empty: not stored)
+    size_t maxMissionBytes = 8u * 1024u * 1024u;
+    size_t uplinkUnitBytes = 4096;         // UplinkMessage.payload bound of the contract
+};
+
 struct CssConfig
 {
     std::string node = "css_a", nodeAgent = "node_agent_a", roleSource = "node_agent", configVersion = "0.1.0", logLevel = "info";
@@ -81,6 +107,8 @@ struct CssConfig
     uint8_t nodeId = 1, rocId = 100; // packet source / destination
     uint16_t acousticAddress = 0;  // remote modem address for acoustic transmissions
     ChannelThresholds thresholds;
+    std::array<Link, kChanCount> link{}; // all Unified by default; css.json sets the IP channels to Mavlink
+    MavlinkConfig mav;
     std::map<Chan, ChannelThresholds> channelThresholds;
     std::array<size_t, kChanCount> mtu{};          // maximum packet size per channel (bytes), set by defaults()
     std::array<double, kChanCount> bitrate{};      // nominal data rate bit/s (constraint reported to the pipeline)
