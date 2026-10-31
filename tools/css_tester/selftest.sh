@@ -14,18 +14,16 @@ rm -f "$CSS_LATCH_FILE" "$CSS_SIM_FILE"
 python3 - "$OUT" <<'PY'
 import json, sys
 out = sys.argv[1]
-c = json.load(open("/src/config/css.json"))
+c = json.load(open("/src/tests/config/css_reference.json"))  # not the deployment file: the values of this test are its own
 c["timers"].update({"reestablish_interval_s": 5, "t_stable_s": 3, "n_recovery": 2, "t_emergency_repeat_s": 5, "t_activation_s": 3, "t_ses_response_s": 4})
 c["startup_grace_ms"] = 3000
-c["emergency_hold_s"] = {n: 3 for n in ("SATCOM", "WIFI", "CELLULAR_4G", "RF_MESH", "ETHERNET")}  # bench: a channel is confirmed for 3 s under the override
 c["latch_file"] = out + "/latch.json"
-c["drivers"]["control_file"] = out + "/sim.json"
-for n, ch in c["drivers"]["channels"].items():
-    if isinstance(ch, dict):
-        ch["backend"] = "sim"  # whatever the deployment file says: all simulated
-        ch.setdefault("up", True)
-c["drivers"]["mavlink"] = {"enabled": False}
-c["mavlink"]["channels"] = []
+c["emergency_hold_s"] = {n: 3 for n in ("SATCOM", "WIFI", "CELLULAR_4G", "RF_MESH", "ETHERNET")}  # bench: a channel is confirmed for 3 s under the override
+for n, m in c["media"].items():
+    if isinstance(m, dict):
+        m.update({"enabled": True, "protocol": "unified", "backend": "sim"})  # every medium simulated
+c["mavlink"]["enabled"] = False
+c["sim"]["control_file"] = out + "/sim.json"
 json.dump(c, open(out + "/css.json", "w"), indent=1)
 PY
 start_css() { $B/css "$OUT/css.json" >> "$OUT/css.log" 2>&1 & S=$!; }

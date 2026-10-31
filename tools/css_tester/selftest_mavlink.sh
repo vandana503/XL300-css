@@ -14,18 +14,18 @@ rm -f "$CSS_LATCH_FILE" "$CSS_SIM_FILE" "$OUT"/roc*.jsonl "$OUT/cmd"
 python3 - "$OUT" <<'PY'
 import json, sys
 out = sys.argv[1]
-c = json.load(open("/src/config/css.json"))
+c = json.load(open("/src/tests/config/css_reference.json"))  # not the deployment file: the values of this test are its own
 c["timers"].update({"reestablish_interval_s": 5, "t_stable_s": 3, "n_recovery": 2})
 c["startup_grace_ms"] = 3000
 c["latch_file"] = out + "/latch.json"
-c["mavlink"]["channels"] = ["WIFI"]
+for n, m in c["media"].items():
+    if isinstance(m, dict):
+        m.update({"enabled": True, "protocol": "unified", "backend": "sim"})
+c["media"]["WIFI"].update({"protocol": "mavlink", "backend": "mavlink"})  # the only real link of this test
 c["policy"]["harbour"] = ["WIFI"]  # only the real MAVLink link in this test
-c["mavlink"]["link_timeout_s"] = 4
-c["mavlink"]["authentication"] = "signing"
-c["drivers"]["channels"] = {n: {"backend": "sim"} for n in ("SATCOM", "CELLULAR_4G", "RF_MESH", "ETHERNET", "ACOUSTIC_1", "ACOUSTIC_2")}
-c["drivers"]["channels"]["WIFI"] = {"backend": "mavlink"}  # the only real link of this test
-c["drivers"]["control_file"] = out + "/sim.json"
-c["drivers"]["mavlink"] = {"enabled": True, "links": {"WIFI": {"platform": "127.0.0.1:14245", "roc": "127.0.0.1:14234", "learn_peer": False}}}
+c["mavlink"].update({"enabled": True, "authentication": "signing", "link_timeout_s": 4})
+c["mavlink"]["links"] = {"WIFI": {"platform": "127.0.0.1:14245", "roc": "127.0.0.1:14234", "learn_peer": False}}
+c["sim"]["control_file"] = out + "/sim.json"
 json.dump(c, open(out + "/css.json", "w"), indent=1)
 PY
 : > "$OUT/css.log"

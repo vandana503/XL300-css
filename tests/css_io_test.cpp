@@ -9,6 +9,7 @@
 #include "core/CssCore.hpp"
 
 #include <arpa/inet.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <netinet/in.h>
@@ -18,6 +19,9 @@
 #include <stdexcept>
 #include <string>
 
+#ifndef CSS_SHIPPED_PATH
+#define CSS_SHIPPED_PATH "config/css.json"
+#endif
 #ifndef CSS_CONFIG_PATH
 #define CSS_CONFIG_PATH "config/css.json"
 #endif
@@ -489,6 +493,27 @@ int main()
         }
         check(o.supervision.stage == Stage::Nominal && o.supervision.sinceContactS < 3.0 && !o.active.channels.empty() && o.active.channels[0] == Chan::Wifi && uplinkTotal == 0, "TC-CSS-M-50",
               "harbour on a simulated MAVLink channel for 40 s: signed ROC heartbeats keep the supervision nominal on Wi-Fi");
+    }
+
+    // TC-CSS-M-62..67 the media / sim / mavlink layout: the shipped file loads, a disabled medium, the switches sim.enabled and mavlink.enabled, the older layout
+    {
+        const AppConfig shipped = loadConfig(CSS_SHIPPED_PATH);
+        check(shipped.core.policy.count(Mode::Harbour) == 1, "TC-CSS-M-62", "the shipped config/css.json loads (media / sim / mavlink layout)");
+        const std::string base = "{\"media\": {\"SATCOM\": {\"protocol\": \"unified\", \"backend\": \"sim\"}, \"WIFI\": {\"enabled\": false, \"protocol\": \"unified\", \"backend\": \"sim\"}, "
+                                 "\"CELLULAR_4G\": {\"protocol\": \"unified\", \"backend\": \"sim\"}, \"ACOUSTIC_1\": {\"backend\": \"sim\"}, \"ACOUSTIC_2\": {\"backend\": \"sim\"}}, \"sim\": {\"enabled\": true}}";
+        const AppConfig a = parseConfig(base);
+        const auto &h = a.core.policy.at(Mode::Harbour);
+        check(!channelEnabled(a.drivers, Chan::Wifi) && channelEnabled(a.drivers, Chan::Satcom) && channelBackend(a.core, a.drivers, Chan::Wifi) == "none" &&
+                  std::find(h.begin(), h.end(), Chan::Wifi) == h.end() && std::find(a.core.emergencySurfaced.begin(), a.core.emergencySurfaced.end(), Chan::Wifi) == a.core.emergencySurfaced.end(),
+              "TC-CSS-M-63", "a medium with enabled false has no driver and leaves the policies and the emergency set");
+        check(refused("{\"media\": {\"SATCOM\": {\"backend\": \"sim\"}}, \"sim\": {\"enabled\": false}}") && !refused(base), "TC-CSS-M-64", "backend sim with sim.enabled false is refused");
+        const AppConfig b = parseConfig("{\"media\": {\"WIFI\": {\"protocol\": \"mavlink\", \"backend\": \"mavlink\"}, \"SATCOM\": {\"backend\": \"sim\"}}, \"mavlink\": {\"enabled\": false}, \"sim\": {\"enabled\": true}}");
+        check(!channelEnabled(b.drivers, Chan::Wifi) && b.core.link[static_cast<size_t>(Chan::Wifi)] == Link::Unified && !anyMavlinkLink(b.core, b.drivers),
+              "TC-CSS-M-65", "mavlink.enabled false turns the MAVLink media off: no link, no key needed");
+        check(refused("{\"media\": {\"WIFI\": {\"protocol\": \"mavlink\", \"backend\": \"mavlink\"}}, \"mavlink\": {\"enabled\": true, \"authentication\": \"none\"}}") &&
+                  refused("{\"media\": {\"WIFI\": {\"protocol\": \"smtp\"}}}") && refused("{\"media\": {\"SATCOM\": {\"backend\": \"modem\"}}}"),
+              "TC-CSS-M-66", "a mavlink backend without a links entry, an unknown protocol and an unknown backend are refused at load");
+        check(!refused("{\"drivers\": {\"backend\": \"sim\"}}") && channelEnabled(parseConfig("{}").drivers, Chan::Wifi), "TC-CSS-M-67", "the older drivers layout is still read");
     }
 
     std::printf("checks=%d failures=%d\n", gChecks, gFailures);

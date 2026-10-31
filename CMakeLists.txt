@@ -72,7 +72,7 @@ target_compile_options(css_mav_test PRIVATE -Wall -Wextra)
 add_test(NAME css_mav_test COMMAND css_mav_test)
 add_executable(css_io_test tests/css_io_test.cpp)
 target_link_libraries(css_io_test PRIVATE css_io)
-target_compile_definitions(css_io_test PRIVATE CSS_CONFIG_PATH="${CMAKE_CURRENT_SOURCE_DIR}/config/css.json")
+target_compile_definitions(css_io_test PRIVATE CSS_CONFIG_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/config/css_reference.json" CSS_SHIPPED_PATH="${CMAKE_CURRENT_SOURCE_DIR}/config/css.json")
 target_compile_options(css_io_test PRIVATE -Wall -Wextra)
 add_test(NAME css_io_test COMMAND css_io_test)
 

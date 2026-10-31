@@ -5,7 +5,7 @@ All notable changes to css. Format: GitFlow (GIT.md), newest first.
 ## [Unreleased]
 
 ### Changed
-- One name for the RF medium (contract 3.10.0, CR-DDS-34, DEC-40): `Chan::RfLos` and `Chan::Mesh` become `Chan::RfMesh` ("RF_MESH"; the enum follows the contract `ChannelId` order). The names RF_LOS and MESH are accepted as aliases in the configuration (renamed at load; both in one file is refused). Built on SDK 3.10.0-1, not wire compatible with 3.9.x components. The self tests set their own driver, emergency hold and signing values and no longer depend on the deployment `config/css.json`.
+- One name for the RF medium (contract 3.10.0, CR-DDS-34, DEC-40): `Chan::RfLos` and `Chan::Mesh` become `Chan::RfMesh` ("RF_MESH"; the enum follows the contract `ChannelId` order). The names RF_LOS and MESH are accepted as aliases in the configuration (renamed at load; both in one file is refused). Built on SDK 3.10.0-1, not wire compatible with 3.9.x components. `config/css.json` has the media / sim / mavlink layout: every channel is a `media` entry (`enabled`, `protocol`, `backend`), `sim` and `mavlink` hold the settings of all simulated and all MAVLink media; a disabled medium has no driver and leaves the policies and the emergency set; the older `drivers` layout is still read (TC-CSS-M-62..67). The tests read `tests/config/css_reference.json`. The self tests set their own driver, emergency hold and signing values and no longer depend on the deployment `config/css.json`.
 
 ### Added
 - MAVLink ROC link (SRS-COM-IF-010, from the old CSS `CommSubSystem`): `MavlinkGateway` (MAVLink 2, XL300 dialect in `third_party/mavlink`) translates between the

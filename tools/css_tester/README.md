@@ -23,7 +23,7 @@ powershell -ExecutionPolicy Bypass -File tools\css_tester\run_tester.ps1        
 powershell -ExecutionPolicy Bypass -File tools\css_tester\run_tester.ps1 -NoCss   # css runs elsewhere on the same domain
 ```
 Browser: http://localhost:8098 (`-Port`). Domain 90 by default (bench, never the vehicle domain 10). Help: the Help button of the page (`public/guide.html`).
-css and the tester must share the simulation file (same container, or the same `CSS_SIM_FILE` / `drivers.control_file`).
+css and the tester must share the simulation file (same container, or the same `CSS_SIM_FILE` / `sim.control_file`).
 
 ## Typical session
 1. Start. Chips: `css publishing`, `stage NOMINAL`, `CM_2_SURFACE_TRANSIT`, `SATCOM`.

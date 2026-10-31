@@ -19,3 +19,4 @@ __pycache__/
 *.zip
 # bench tool build output
 tools/*/build/
+config/override_latch.json

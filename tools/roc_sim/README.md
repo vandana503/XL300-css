@@ -9,7 +9,7 @@ second like a ROC, runs a script of operator actions and prints every frame of t
 ```bash
 roc_sim --bind 127.0.0.1:1234 --peer 127.0.0.1:1245 --key $CSS_MAVLINK_KEY --run-s 30 "mode 3;wait 2;start;wait 3;ftp demo2.json tools/roc_sim/missions/demo2.json;wait 2;abort"
 ```
-`--bind` is the console address (the ROC address in `drivers.mavlink.links`), `--peer` the platform address. The key defaults to `CSS_MAVLINK_KEY`; without one the console
+`--bind` is the console address (the ROC address in `mavlink.links`), `--peer` the platform address. The key defaults to `CSS_MAVLINK_KEY`; without one the console
 sends unsigned frames (css with `authentication: signing` rejects them: that is the wrong-key test).
 
 | Action | MAVLink |

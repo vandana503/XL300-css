@@ -108,7 +108,9 @@ void CssApp::logMedia() const
         const Chan c = static_cast<Chan>(i);
         const std::string backend = channelBackend(config_.core, config_.drivers, c);
         std::string line = std::string("  ") + toName(c) + ": ";
-        if (backend == "mavlink")
+        if (!channelEnabled(config_.drivers, c))
+            line += "disabled (media." + std::string(toName(c)) + ".enabled false): no driver, no link, not in a policy";
+        else if (backend == "mavlink")
         {
             const DriverConfig::UdpLink &u = config_.drivers.mavlinkLinks.at(c);
             const std::string platform = u.platformIp + ":" + std::to_string(u.platformPort);

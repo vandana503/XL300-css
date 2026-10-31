@@ -8,6 +8,7 @@
 #include <fstream>
 #include <netinet/in.h>
 #include <nlohmann/json.hpp>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -113,8 +114,102 @@ void renameChannel(json &j, const std::string &where)
         j = "RF_MESH";
 }
 
+// The layout with "media" (every medium: enabled, protocol, backend), "sim" and "mavlink" (enabled, links) is translated into the older layout
+// (drivers.*, mavlink.channels) that fromJson reads. A disabled medium (enabled false, or a MAVLink medium while mavlink.enabled is false) gets
+// the backend none and no link protocol; "disabled" lists them (fromJson takes them out of the policy and the emergency sets).
+json mediaToLegacy(json j, std::set<std::string> &disabled)
+{
+    const json media = j["media"];
+    json sim = j.value("sim", json::object());
+    json mav = j.value("mavlink", json::object());
+    const bool simOn = sim.value("enabled", true), mavOn = mav.value("enabled", false);
+    json drivers = json::object();
+    drivers["backend"] = simOn ? "sim" : "none";
+    if (sim.contains("control_file"))
+        drivers["control_file"] = sim["control_file"];
+    if (sim.contains("roc_answers"))
+        drivers["roc_answers"] = sim["roc_answers"];
+    if (sim.contains("roc_ack"))
+        drivers["roc_ack"] = sim["roc_ack"];
+    json channels = json::object(), mavChannels = json::array();
+    const json settings = sim.value("media_settings", json::object());
+    for (auto it = media.begin(); it != media.end(); ++it)
+    {
+        if (isComment(it.key()))
+            continue;
+        const std::string &name = it.key();
+        chanOf(name);
+        const json &m = it.value();
+        const std::string protocol = m.value("protocol", std::string("unified")), backend = m.value("backend", std::string());
+        if (protocol != "unified" && protocol != "mavlink")
+            throw std::runtime_error("media." + name + ".protocol must be unified or mavlink");
+        if (!backend.empty() && backend != "sim" && backend != "mavlink" && backend != "usbl" && backend != "none")
+            throw std::runtime_error("media." + name + ".backend must be sim, mavlink, usbl or none");
+        bool on = m.value("enabled", true);
+        if (on && protocol == "mavlink" && !mavOn)
+            on = false; // mavlink.enabled false turns every MAVLink medium off
+        json ch = json::object();
+        if (settings.contains(name))
+            ch = settings[name];
+        if (!on)
+        {
+            disabled.insert(name);
+            ch["backend"] = "none";
+        }
+        else
+        {
+            if (backend == "sim" && !simOn)
+                throw std::runtime_error("media." + name + ".backend is sim but sim.enabled is false");
+            if (backend == "mavlink" && !mavOn)
+                throw std::runtime_error("media." + name + ".backend is mavlink but mavlink.enabled is false");
+            if (!backend.empty())
+                ch["backend"] = backend;
+            if (protocol == "mavlink")
+                mavChannels.push_back(name);
+        }
+        channels[name] = ch;
+    }
+    for (auto it = settings.begin(); it != settings.end(); ++it)
+        if (!isComment(it.key()))
+        {
+            chanOf(it.key());
+            if (!channels.contains(it.key()))
+                channels[it.key()] = it.value();
+        }
+    drivers["channels"] = channels;
+    json dm = json::object();
+    dm["enabled"] = mavOn;
+    if (mav.contains("links"))
+        dm["links"] = mav["links"];
+    drivers["mavlink"] = dm;
+    mav.erase("links");
+    mav.erase("enabled");
+    mav["channels"] = mavChannels;
+    j.erase("media");
+    j.erase("sim");
+    j["drivers"] = drivers;
+    j["mavlink"] = mav;
+    return j;
+}
+
 AppConfig fromJson(const json &j)
 {
+    std::set<std::string> disabledMedia;
+    if (j.contains("media"))
+    {
+        AppConfig a = fromJson(mediaToLegacy(j, disabledMedia));
+        auto isOff = [&](Chan c) { return disabledMedia.count(toName(c)) != 0; };
+        auto without = [&](std::vector<Chan> &v) { v.erase(std::remove_if(v.begin(), v.end(), isOff), v.end()); };
+        for (const std::string &n : disabledMedia)
+            a.drivers.disabled.insert(chanOf(n));
+        for (auto &p : a.core.policy)
+            without(p.second);
+        without(a.core.emergencySurfaced);
+        without(a.core.emergencySubmerged);
+        if (a.core.emergencySurfaced.empty() || a.core.emergencySubmerged.empty())
+            throw std::runtime_error("emergency_set: every channel of surfaced or of submerged is disabled in media");
+        return a;
+    }
     AppConfig a;
     CssConfig &c = a.core;
     c.node = xl300::common::envOr("XL300_NODE", j.value("node", c.node));
@@ -359,6 +454,8 @@ std::string channelBackend(const CssConfig &cfg, const DriverConfig &drv, Chan c
         return drv.backend == "sim" && drv.acousticLoopback ? "sim" : "usbl";
     return drv.backend;
 }
+
+bool channelEnabled(const DriverConfig &drv, Chan c) { return drv.disabled.count(c) == 0; }
 
 bool channelRocAnswers(const DriverConfig &drv, Chan c)
 {
