@@ -393,6 +393,7 @@ void gatewayTests()
 CssConfig coreCfg(const char *auth = "trusted")
 {
     CssConfig c;
+    c.emergencyHoldS.fill(0.0); // the emergency hold is tested in css_core_test (TC-CSS-C-70)
     c.tHbS = 5;
     c.tAckS = 2;
     c.tFbS = 4;

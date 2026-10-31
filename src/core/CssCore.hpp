@@ -44,6 +44,8 @@ class CssCore
     {
         bool active = false, failed = false;
         uint64_t nextTxMs = 0;
+        bool known = false, stateUsable = false; // usability observed in the last cycle, and since when it has held
+        uint64_t stateSinceMs = 0;
     };
 
     CssConfig cfg_;

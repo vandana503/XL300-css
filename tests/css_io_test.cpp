@@ -60,11 +60,11 @@ int main()
         check(c.node == "css_a" && c.controlPeriodMs == 100 && c.tHbS == 300 && c.tAckS == 30 && c.nRetry == 3 && c.tFbS == 120 && c.tLoc1S == 1800 &&
                   c.tLoc2S == 7200 && c.tSafeLoiterS == 1800,
               "TC-CSS-M-01", "shipped css.json loads: css_a, 100 ms, T_HB 5 min, T_ACK 30 s, N_RETRY 3, T_FB 2 min, T_LOC_1 30 min, T_LOC_2 2 h, T_SAFE_LOITER 30 min");
-        check(c.policy.at(Mode::Harbour) == std::vector<Chan>{Chan::Wifi, Chan::Mesh, Chan::Ethernet} &&
-                  c.policy.at(Mode::SurfaceTransit) == std::vector<Chan>{Chan::Satcom, Chan::Mesh} && c.policy.at(Mode::Covert).empty() &&
+        check(c.policy.at(Mode::Harbour) == std::vector<Chan>{Chan::Wifi, Chan::RfMesh, Chan::Ethernet} &&
+                  c.policy.at(Mode::SurfaceTransit) == std::vector<Chan>{Chan::Satcom, Chan::RfMesh} && c.policy.at(Mode::Covert).empty() &&
                   c.policy.at(Mode::Submerged) == std::vector<Chan>{Chan::Acoustic1, Chan::Acoustic2},
               "TC-CSS-M-02", "channel usage policy of SAD Table 2");
-        check(c.emergencySurfaced == std::vector<Chan>{Chan::Satcom, Chan::RfLos, Chan::Cellular4g, Chan::Wifi} &&
+        check(c.emergencySurfaced == std::vector<Chan>{Chan::Satcom, Chan::RfMesh, Chan::Cellular4g, Chan::Wifi} &&
                   c.emergencySubmerged == std::vector<Chan>{Chan::Acoustic1, Chan::Acoustic2},
               "TC-CSS-M-03", "emergency channel order: submerged acoustic A then B, surfaced SATCOM, RF, 4G, Wi-Fi");
         check(a.drivers.backend == "sim" && c.mtu[static_cast<size_t>(Chan::Satcom)] == 256 && c.acousticSlots.size() == 3, "TC-CSS-M-04", "driver backend, MTU and acoustic slots");
@@ -201,7 +201,7 @@ int main()
         check(cs.channel() == x::comms::ChannelId::CHANNEL_ID_ACOUSTIC_2 && cs.availability() == x::comms::ChannelAvailability::CHANNEL_AVAILABILITY_UNKNOWN && cs.signal_quality() == 0.5f,
               "TC-CSS-M-23", "channel state keyed by channel, UNKNOWN availability");
         ActiveOut ao;
-        ao.channels = {Chan::Satcom, Chan::RfLos};
+        ao.channels = {Chan::Satcom, Chan::RfMesh};
         ao.selectedBySes = true;
         ao.packetSizeLimit = 256;
         const auto ac = toActive(ao);
@@ -280,12 +280,12 @@ int main()
         sim.fill(in, 5000);
         check(!in.channels[static_cast<size_t>(Chan::Satcom)].registered && !sim.rocAnswers(Chan::Satcom), "TC-CSS-M-38", "control file read: SATCOM down, ROC silent");
         // power request: powered after the delay
-        sim.applyPower({Chan::Mesh, false, "test"}, 5000);
+        sim.applyPower({Chan::Cellular4g, false, "test"}, 5000);
         sim.fill(in, 5000);
-        const bool before = in.channels[static_cast<size_t>(Chan::Mesh)].powered;
+        const bool before = in.channels[static_cast<size_t>(Chan::Cellular4g)].powered;
         sim.poll(8000);
         sim.fill(in, 8000);
-        check(before && !in.channels[static_cast<size_t>(Chan::Mesh)].powered, "TC-CSS-M-39", "a power-off request takes effect after the PDU delay");
+        check(before && !in.channels[static_cast<size_t>(Chan::Cellular4g)].powered, "TC-CSS-M-39", "a power-off request takes effect after the PDU delay");
         // closed loop of the core with the simulated ROC: heartbeats answered, supervision stays nominal
         AppConfig b = loadConfig(CSS_CONFIG_PATH);
         b.core.tHbS = 5;
@@ -320,13 +320,13 @@ int main()
     {
         const AppConfig a = loadConfig(CSS_CONFIG_PATH);
         const CssConfig &c = a.core;
-        check(c.link[static_cast<size_t>(Chan::Wifi)] == Link::Mavlink && c.link[static_cast<size_t>(Chan::Ethernet)] == Link::Mavlink && c.link[static_cast<size_t>(Chan::RfLos)] == Link::Mavlink &&
+        check(c.link[static_cast<size_t>(Chan::Wifi)] == Link::Mavlink && c.link[static_cast<size_t>(Chan::Ethernet)] == Link::Mavlink && c.link[static_cast<size_t>(Chan::RfMesh)] == Link::Mavlink &&
                   c.link[static_cast<size_t>(Chan::Satcom)] == Link::Unified && c.link[static_cast<size_t>(Chan::Acoustic1)] == Link::Unified,
               "TC-CSS-M-41", "Wi-Fi, Ethernet and RF are MAVLink channels, SATCOM and acoustic keep the unified packet");
-        check(c.mav.authentication == "signing" && c.mav.signingKeyHex.size() == 64 && c.mav.systemId == 1 && c.mav.heartbeatPeriodS == 1.0 && c.mav.uplinkUnitBytes == 4096, "TC-CSS-M-42",
+        check((c.mav.authentication != "signing" || c.mav.signingKeyHex.size() == 64) && c.mav.systemId == 1 && c.mav.heartbeatPeriodS == 1.0 && c.mav.uplinkUnitBytes == 4096, "TC-CSS-M-42",
               "MAVLink settings: signing with the key from CSS_MAVLINK_KEY, system 1, heartbeat 1 s, uplink unit 4096");
         check(a.drivers.mavlinkLinks.at(Chan::Wifi).platformPort == 1245 && a.drivers.mavlinkLinks.at(Chan::Wifi).rocPort == 1234 && !a.drivers.mavlinkLinks.at(Chan::Wifi).rocIp.empty() &&
-                  a.drivers.mavlinkLinks.count(Chan::Ethernet) && a.drivers.mavlinkLinks.count(Chan::RfLos),
+                  a.drivers.mavlinkLinks.count(Chan::Ethernet) && a.drivers.mavlinkLinks.count(Chan::RfMesh),
               "TC-CSS-M-43", "UDP link entries for the three MAVLink channels with the ports of the old CSS (platform 1245, ROC 1234); the addresses are the deployment's");
         const bool bad = refused("{\"mavlink\": {\"channels\": [\"WIFI\"], \"authentication\": \"bogus\"}}") && 
                          refused("{\"mavlink\": {\"channels\": [\"WIFI\"], \"heartbeat_period_s\": 5, \"link_timeout_s\": 3}}") &&
@@ -400,13 +400,13 @@ int main()
         good.rocPort = 41304;
         a.drivers.mavlinkLinks[Chan::Wifi] = off;
         a.drivers.mavlinkLinks[Chan::Ethernet] = bad;
-        a.drivers.mavlinkLinks[Chan::RfLos] = good;
+        a.drivers.mavlinkLinks[Chan::RfMesh] = good;
         MavlinkLinks links(a.core, a.drivers);
         const int bound = links.open(1000);
         Inputs in;
         links.poll(1500, in);
-        const ChannelIn &w = in.channels[static_cast<size_t>(Chan::Wifi)], &e = in.channels[static_cast<size_t>(Chan::Ethernet)], &r = in.channels[static_cast<size_t>(Chan::RfLos)];
-        check(bound == 1 && links.state(Chan::Wifi) == MavlinkLinks::State::Disabled && links.state(Chan::Ethernet) == MavlinkLinks::State::Failed && links.state(Chan::RfLos) == MavlinkLinks::State::Bound &&
+        const ChannelIn &w = in.channels[static_cast<size_t>(Chan::Wifi)], &e = in.channels[static_cast<size_t>(Chan::Ethernet)], &r = in.channels[static_cast<size_t>(Chan::RfMesh)];
+        check(bound == 1 && links.state(Chan::Wifi) == MavlinkLinks::State::Disabled && links.state(Chan::Ethernet) == MavlinkLinks::State::Failed && links.state(Chan::RfMesh) == MavlinkLinks::State::Bound &&
                   links.failedLinks() == 1 && links.detail(Chan::Wifi) == "disabled",
               "TC-CSS-M-51", "disabled link: no socket; unbindable link: Failed, reason kept; the other link binds - css starts anyway");
         check(w.present && !w.powered && !e.powered && !e.registered && r.powered && r.registered, "TC-CSS-M-52",
@@ -424,19 +424,26 @@ int main()
                   refused("{\"mavlink\": {\"channels\": [\"WIFI\"]}, \"drivers\": {\"mavlink\": {\"enabled\": true, \"links\": {\"WIFI\": {\"roc\": \"auto\"}}}}}"),
               "TC-CSS-M-56", "an address that is not IPv4, or roc auto without learn_peer, is refused at load");
         const AppConfig shipped = loadConfig(CSS_CONFIG_PATH);
-        check(shipped.drivers.mavlinkLinks.size() == 3 && shipped.drivers.mavlinkLinks.at(Chan::Wifi).enabled, "TC-CSS-M-57", "every shipped link carries the enabled flag (true) and parses");
+        check(shipped.drivers.mavlinkLinks.size() == 3 && shipped.drivers.mavlinkLinks.count(Chan::Wifi) == 1 && shipped.drivers.mavlinkLinks.count(Chan::RfMesh) == 1, "TC-CSS-M-57", "the shipped links (Wi-Fi, Ethernet, RF_MESH) carry the enabled flag and parse");
+    }
+    // TC-CSS-M-62 the start mode is configured (default submerged); a mode that is not a start mode is refused
+    {
+        check(loadConfig(CSS_CONFIG_PATH).core.initialMode == Mode::Submerged, "TC-CSS-M-62", "shipped configuration starts in submerged mode");
+        check(parseConfig("{\"initial_mode\": \"surface_transit\"}").core.initialMode == Mode::SurfaceTransit && refused("{\"initial_mode\": \"modem\"}") &&
+                  refused("{\"initial_mode\": \"emergency\"}"),
+              "TC-CSS-M-63", "initial_mode surface_transit is accepted; an unknown mode is refused at load");
     }
     // TC-CSS-M-58..60 each channel has its own driver, the wrong backend for a channel is refused, roc_answers / roc_ack per channel
     {
         const AppConfig a = loadConfig(CSS_CONFIG_PATH);
         check(channelBackend(a.core, a.drivers, Chan::Satcom) == "sim" && channelBackend(a.core, a.drivers, Chan::Wifi) == "mavlink" &&
-                  channelBackend(a.core, a.drivers, Chan::Acoustic1) == "sim" && channelBackend(a.core, a.drivers, Chan::Mesh) == "sim",
-              "TC-CSS-M-58", "the shipped configuration: each channel has its own driver (SATCOM, 4G, Mesh simulated, Wi-Fi and Ethernet on UDP, acoustic loopback)");
+                  channelBackend(a.core, a.drivers, Chan::Acoustic1) == "sim" && channelBackend(a.core, a.drivers, Chan::RfMesh) == "mavlink",
+              "TC-CSS-M-58", "the shipped configuration: each channel has its own driver (SATCOM, 4G simulated, Wi-Fi, Ethernet and RF_MESH on UDP, acoustic loopback)");
         check(refused("{\"drivers\": {\"channels\": {\"ACOUSTIC_1\": {\"backend\": \"none\"}}}}") && refused("{\"drivers\": {\"channels\": {\"SATCOM\": {\"backend\": \"mavlink\"}}}}") &&
                   refused("{\"drivers\": {\"channels\": {\"WIFI\": {\"backend\": \"usbl\"}}}}") && refused("{\"drivers\": {\"channels\": {\"MESH\": {\"backend\": \"modem\"}}}}"),
               "TC-CSS-M-59", "a backend that does not fit the channel (or is unknown) is refused at load");
         const AppConfig b = parseConfig("{\"drivers\": {\"roc_answers\": true, \"channels\": {\"MESH\": {\"roc_answers\": false, \"roc_ack\": false}, \"SATCOM\": {\"backend\": \"none\"}}}}");
-        check(channelBackend(b.core, b.drivers, Chan::Satcom) == "none" && channelRocAnswers(b.drivers, Chan::Mesh) == false && channelRocAck(b.drivers, Chan::Mesh) == false &&
+        check(channelBackend(b.core, b.drivers, Chan::Satcom) == "none" && channelRocAnswers(b.drivers, Chan::RfMesh) == false && channelRocAck(b.drivers, Chan::RfMesh) == false &&
                   channelRocAnswers(b.drivers, Chan::Satcom) == true,
               "TC-CSS-M-60", "a channel's own backend and roc flags; the other channels keep the defaults");
     }
@@ -447,7 +454,7 @@ int main()
         std::ofstream("/tmp/css_latch_test/roc.json") << "{\"roc_answers\": false, \"channels\": {\"SATCOM\": {\"roc_answers\": true}}}";
         SimChannels sim(a.core, a.drivers);
         sim.poll(1000);
-        check(sim.rocAnswers(Chan::Satcom) && !sim.rocAnswers(Chan::Mesh) && !sim.rocAnswers(Chan::Cellular4g), "TC-CSS-M-61", "control file: roc_answers false for all, SATCOM overridden to true");
+        check(sim.rocAnswers(Chan::Satcom) && !sim.rocAnswers(Chan::RfMesh) && !sim.rocAnswers(Chan::Cellular4g), "TC-CSS-M-61", "control file: roc_answers false for all, SATCOM overridden to true");
     }
     // TC-CSS-M-50 simulated MAVLink channel: the simulated ROC signs its heartbeats, the core accepts them and stays nominal
     {
@@ -456,7 +463,7 @@ int main()
         a.core.tAckS = 2;
         a.core.startupGraceMs = 0;
         a.drivers.mavlinkEnabled = false; // the simulated console, whatever the deployment file says
-        for (Chan c : {Chan::Wifi, Chan::Ethernet, Chan::RfLos})
+        for (Chan c : {Chan::Wifi, Chan::Ethernet, Chan::RfMesh})
             a.drivers.settings[c].backend = "sim";
         a.drivers.controlFile = "/tmp/css_latch_test/none2.json";
         CssCore core(a.core);

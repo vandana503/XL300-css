@@ -28,7 +28,7 @@ css and the tester must share the simulation file (same container, or the same `
 ## Typical session
 1. Start. Chips: `css publishing`, `stage NOMINAL`, `CM_2_SURFACE_TRANSIT`, `SATCOM`.
 2. "Bench timers": T_LOC_1 20 s, T_LOC_2 60 s, T_HB 5 s. Send an acknowledged message: QUEUED, AWAITING_ACK, DELIVERED.
-3. Untick "SATCOM up": MESH takes over (events CHANNEL_SWITCH, SATCOM-FAIL).
+3. Untick "SATCOM up": RF_MESH takes over (events CHANNEL_SWITCH, SATCOM-FAIL).
 4. Untick "ROC answers heartbeats": after 20 s LOC-T1 (TX {P0,P1}), after 60 s LOC-T2 (TX {P0}); the PC model completes the loiter, css enters LOC-T3 and sends
    LOC_T3_TRIGGER; the SES model asserts after 2 s: the override takes the channel selection (SATCOM, RF, 4G, Wi-Fi), permit {P0} written by the SES adapter,
    confirmation ALL_CHANNELS_P0. Tick "surfaced" in the Platform Controller card first, otherwise the submerged emergency set (acoustic) is used.

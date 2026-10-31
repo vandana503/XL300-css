@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # MAVLink ROC link self test, in the SDK image: css (real UDP link on the loopback) + css_tester (TMS, PC, SES, navigation) + roc_sim (the operator
 # console, MAVLink 2 signed), a scripted session, checks on the tester state lines and on what the console received.
-#   docker run --rm -e OUT=/out -v "<css>:/src:ro" -v "<css>/tests/results:/out" ghcr.io/lnt-pes-ums/xl300-sdk:3.9.4-1 bash /src/tools/css_tester/selftest_mavlink.sh > <css>/tests/results/selftest_mavlink_checks.log
+#   docker run --rm -e OUT=/out -v "<css>:/src:ro" -v "<css>/tests/results:/out" ghcr.io/lnt-pes-ums/xl300-sdk:3.10.0-1 bash /src/tools/css_tester/selftest_mavlink.sh > <css>/tests/results/selftest_mavlink_checks.log
 # Takes about 100 s (the supervision runs on the bench timers: T_LOC_1 20 s).
 set -u
 B=/tmp/tb; OUT=${OUT:-/tmp/selftest_mav}
@@ -21,6 +21,9 @@ c["latch_file"] = out + "/latch.json"
 c["mavlink"]["channels"] = ["WIFI"]
 c["policy"]["harbour"] = ["WIFI"]  # only the real MAVLink link in this test
 c["mavlink"]["link_timeout_s"] = 4
+c["mavlink"]["authentication"] = "signing"
+c["drivers"]["channels"] = {n: {"backend": "sim"} for n in ("SATCOM", "CELLULAR_4G", "RF_MESH", "ETHERNET", "ACOUSTIC_1", "ACOUSTIC_2")}
+c["drivers"]["channels"]["WIFI"] = {"backend": "mavlink"}  # the only real link of this test
 c["drivers"]["control_file"] = out + "/sim.json"
 c["drivers"]["mavlink"] = {"enabled": True, "links": {"WIFI": {"platform": "127.0.0.1:14245", "roc": "127.0.0.1:14234", "learn_peer": False}}}
 json.dump(c, open(out + "/css.json", "w"), indent=1)

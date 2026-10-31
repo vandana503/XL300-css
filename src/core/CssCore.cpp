@@ -36,6 +36,7 @@ CssCore::CssCore(CssConfig cfg, Cipher *cipher)
     : cfg_(std::move(cfg)), cipher_(cipher ? *cipher : static_cast<Cipher &>(ownCipher_)), pipe_(cfg_, cipher_)
 {
     avail_.fill(Avail::Unknown);
+    mode_ = cfg_.initialMode;
     bool any = false;
     for (Link l : cfg_.link)
         any = any || l == Link::Mavlink;
@@ -600,17 +601,27 @@ void CssCore::emergencySequence(const Inputs &in, Outputs &o)
     for (Chan c : list)
     {
         EmergencyChannel &e = em_[static_cast<int>(c)];
-        if (e.active && !usable(avail_[static_cast<int>(c)]))
+        // a channel is activated only when it has been usable for the hold time, and lost only when it has been unusable for it:
+        // a link that flickers around a threshold keeps its state instead of switching every cycle
+        const bool up = usable(avail_[static_cast<int>(c)]);
+        if (!e.known || up != e.stateUsable)
         {
-            e.active = false;
-            o.records.push_back(std::string("emergency channel lost: ") + toName(c));
+            e.known = true;
+            e.stateUsable = up;
+            e.stateSinceMs = now;
         }
-        if (!e.active && usable(avail_[static_cast<int>(c)])) // every physically usable channel of the set transmits
+        const uint64_t hold = ms(cfg_.emergencyHoldS[static_cast<size_t>(c)]);
+        if (!e.active && up && now - e.stateSinceMs >= hold) // every physically usable channel of the set transmits once confirmed
         {
             e.active = true;
             e.failed = false;
             e.nextTxMs = now;
             o.records.push_back(std::string("emergency channel active: ") + toName(c));
+        }
+        else if (e.active && !up && now - e.stateSinceMs >= hold)
+        {
+            e.active = false;
+            o.records.push_back(std::string("emergency channel lost: ") + toName(c));
         }
     }
     if (seq_ == Seq::Activating)
@@ -1033,7 +1044,7 @@ bool CssCore::mscs(const Inputs &in) const
         return true;
     auto ok = [&](Chan c) { return usable(avail_[static_cast<size_t>(c)]); };
     if (surfaced_)
-        return ok(Chan::Satcom) || ok(Chan::RfLos) || ok(Chan::Cellular4g) || ok(Chan::Wifi) || ok(Chan::Mesh);
+        return ok(Chan::Satcom) || ok(Chan::RfMesh) || ok(Chan::Cellular4g) || ok(Chan::Wifi);
     return ok(Chan::Acoustic1) || ok(Chan::Acoustic2);
 }
 

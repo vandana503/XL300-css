@@ -7,7 +7,7 @@ Assumptions, open actions and items to be discussed for the CSS component. The a
 ## Open with other owners (OP-CSS-nn)
 | ID | Item | Effect on this code | Owner |
 |---|---|---|---|
-| OP-CSS-01 | No device interface (ICD) for SATCOM (Iridium Certus, Inmarsat), RF, Wi-Fi, 4G, Mesh, Ethernet port and the emergency beacon: no adaptors exist for them | Driver layer is a simulation (`drivers.backend: sim`) or `none`; channel metrics, power and registration are simulated; SRS-COM-IF-004 and FUN-019 open | Comms / device owners |
+| OP-CSS-01 | No device interface (ICD) for SATCOM (Iridium Certus, Inmarsat), RF_MESH, Wi-Fi, 4G, Ethernet port and the emergency beacon: no adaptors exist for them | Driver layer is a simulation (`drivers.backend: sim`) or `none`; channel metrics, power and registration are simulated; SRS-COM-IF-004 and FUN-019 open | Comms / device owners |
 | OP-CSS-02 | `xl300/usbl/health` is one heartbeat for both acoustic units; there is no per-unit link metric | Both acoustic channels share one availability; quality from the last frame integrity (AS-CSS-09) | Acoustic adaptor owner |
 | OP-CSS-03 | ROC link protocol and gateway (MAVLink for telemetry and commands, SRS-COM-IF-010) and the packet CRC / cipher algorithms (SRS-COM-FUN-009, SEC-005) are TBD | Packets are opaque to the ROC side; `TestCipher` placeholder; the ROC is simulated | Systems Engineering / Programme Security Authority |
 | OP-CSS-04 | **Contract finding**: `CommMode` has CM_1..CM_6 (CM_6 = Emergency); the SRS and SAD need Recovery (CM-6) and Emergency (CM-7) | Recovery is published as CM_2_SURFACE_TRANSIT; needs a contract change request (new value) | DDS contract owner |
@@ -31,5 +31,5 @@ Assumptions, open actions and items to be discussed for the CSS component. The a
 - `comms/command_status` for the PC pop-up command (OP-CSS-09).
 - Replica failover on the bus; the standby keeps the supervision clock and the latch from the same inputs but this is not yet tested across nodes.
 - Run with the real TMS, PC, SES and the acoustic adaptor (the tester plays them), and with the real ROC over Wi-Fi, direct Ethernet and RF.
-- ROC link of SATCOM, 4G/5G and Mesh (decision open): unified packet and simulation until then.
+- ROC link of SATCOM, 4G/5G (decision open): unified packet and simulation until then.
 - Several ROCs / address learning on one link, MAVLink 1 frames, COMMAND_INT, PARAM and MANUAL_CONTROL messages.

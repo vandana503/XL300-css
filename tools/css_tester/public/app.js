@@ -1,7 +1,7 @@
 "use strict";
 // css tester page: drives the bench tester (JSON commands via POST /api/cmd) and shows what the CSS publishes.
 const $ = (id) => document.getElementById(id);
-const CHANNELS = ["SATCOM", "RF_LOS", "WIFI", "CELLULAR_4G", "MESH", "ETHERNET", "ACOUSTIC_1", "ACOUSTIC_2"];
+const CHANNELS = ["SATCOM", "WIFI", "CELLULAR_4G", "RF_MESH", "ETHERNET", "ACOUSTIC_1", "ACOUSTIC_2"];
 
 async function send(obj) {
   try {

@@ -3,6 +3,7 @@
 #include "core/MavlinkGateway.hpp"
 #include "xl300/Shutdown.hpp"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <fstream>
 #include <netinet/in.h>
@@ -70,6 +71,48 @@ void splitEndpoint(const std::string &text, std::string &ip, uint16_t &port)
     port = static_cast<uint16_t>(p);
 }
 
+// RF_LOS and MESH of the contract before 3.10.0 are one medium, RF_MESH. A channel name used as a key or as a whole string value is renamed;
+// two entries that become one (both RF_LOS and MESH given) are refused, a list drops the repeated name. "_comment" texts are not touched.
+void renameChannel(json &j, const std::string &where)
+{
+    auto isOld = [](const std::string &s) { return s == "RF_LOS" || s == "MESH"; };
+    if (j.is_object())
+    {
+        json out = json::object();
+        for (auto it = j.begin(); it != j.end(); ++it)
+        {
+            std::string key = it.key();
+            if (isOld(key))
+            {
+                key = "RF_MESH";
+                if (j.contains("RF_MESH") || out.contains("RF_MESH"))
+                    throw std::runtime_error(where + ": RF_LOS, MESH and RF_MESH are one channel (RF_MESH): give one entry");
+            }
+            json v = it.value();
+            renameChannel(v, where + "." + key);
+            out[key] = v;
+        }
+        j = out;
+    }
+    else if (j.is_array())
+    {
+        json out = json::array();
+        for (json v : j)
+        {
+            if (v.is_string() && isOld(v.get<std::string>()))
+                v = "RF_MESH";
+            else
+                renameChannel(v, where);
+            if (v.is_string() && v.get<std::string>() == "RF_MESH" && std::find(out.begin(), out.end(), v) != out.end())
+                continue;
+            out.push_back(v);
+        }
+        j = out;
+    }
+    else if (j.is_string() && isOld(j.get<std::string>()))
+        j = "RF_MESH";
+}
+
 AppConfig fromJson(const json &j)
 {
     AppConfig a;
@@ -88,6 +131,7 @@ AppConfig fromJson(const json &j)
     c.reassemblyTimeoutMs = j.value("reassembly_timeout_ms", c.reassemblyTimeoutMs);
     c.queueCapacityBytes = j.value("queue_capacity_bytes", c.queueCapacityBytes);
     c.p3AnySegment = j.value("p3_any_segment", c.p3AnySegment);
+    c.initialMode = modeFromName(j.value("initial_mode", std::string("submerged")));
     c.ethernetBypass = j.value("ethernet_bypass", c.ethernetBypass);
     c.nodeId = static_cast<uint8_t>(j.value("node_id", static_cast<int>(c.nodeId)));
     c.rocId = static_cast<uint8_t>(j.value("roc_id", static_cast<int>(c.rocId)));
@@ -131,6 +175,15 @@ AppConfig fromJson(const json &j)
         for (auto it = j["mtu"].begin(); it != j["mtu"].end(); ++it)
             if (!isComment(it.key()))
                 c.mtu[static_cast<size_t>(chanOf(it.key()))] = it.value().get<size_t>();
+    if (j.contains("emergency_hold_s"))
+        for (auto it = j["emergency_hold_s"].begin(); it != j["emergency_hold_s"].end(); ++it)
+            if (!isComment(it.key()))
+            {
+                const double hold = it.value().get<double>();
+                if (hold < 0.0 || hold > 3600.0)
+                    throw std::runtime_error("emergency_hold_s." + it.key() + " must be 0 .. 3600 s");
+                c.emergencyHoldS[static_cast<size_t>(chanOf(it.key()))] = hold;
+            }
     if (j.contains("bitrate"))
         for (auto it = j["bitrate"].begin(); it != j["bitrate"].end(); ++it)
             if (!isComment(it.key()))
@@ -330,7 +383,9 @@ bool anyMavlinkLink(const CssConfig &cfg, const DriverConfig &drv)
 AppConfig parseConfig(const std::string &text)
 {
     std::istringstream in(text);
-    return fromJson(json::parse(in, nullptr, true, true));
+    json j = json::parse(in, nullptr, true, true);
+    renameChannel(j, "configuration");
+    return fromJson(j);
 }
 
 AppConfig loadConfig(const std::string &path)
@@ -338,7 +393,9 @@ AppConfig loadConfig(const std::string &path)
     std::ifstream file(path);
     if (!file)
         throw std::runtime_error("cannot open configuration " + path);
-    return fromJson(json::parse(file, nullptr, true, true));
+    json j = json::parse(file, nullptr, true, true);
+    renameChannel(j, "configuration");
+    return fromJson(j);
 }
 
 } // namespace css

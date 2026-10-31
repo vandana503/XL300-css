@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # css_tester self test, in the SDK image: css + tester, a scripted session through the JSON protocol, checks on the state lines.
-#   docker run --rm -e OUT=/out -v "<css>:/src:ro" -v "<css>/tests/results:/out" ghcr.io/lnt-pes-ums/xl300-sdk:3.9.4-1 bash /src/tools/css_tester/selftest.sh > <css>/tests/results/selftest_checks.log
+#   docker run --rm -e OUT=/out -v "<css>:/src:ro" -v "<css>/tests/results:/out" ghcr.io/lnt-pes-ums/xl300-sdk:3.10.0-1 bash /src/tools/css_tester/selftest.sh > <css>/tests/results/selftest_checks.log
 # Takes about 3 minutes (the LoC stages run on the bench timers: T_LOC_1 20 s, T_LOC_2 60 s, T_HB 5 s).
 set -u
 B=/tmp/tb; OUT=${OUT:-/tmp/selftest}
@@ -17,8 +17,15 @@ out = sys.argv[1]
 c = json.load(open("/src/config/css.json"))
 c["timers"].update({"reestablish_interval_s": 5, "t_stable_s": 3, "n_recovery": 2, "t_emergency_repeat_s": 5, "t_activation_s": 3, "t_ses_response_s": 4})
 c["startup_grace_ms"] = 3000
+c["emergency_hold_s"] = {n: 3 for n in ("SATCOM", "WIFI", "CELLULAR_4G", "RF_MESH", "ETHERNET")}  # bench: a channel is confirmed for 3 s under the override
 c["latch_file"] = out + "/latch.json"
 c["drivers"]["control_file"] = out + "/sim.json"
+for n, ch in c["drivers"]["channels"].items():
+    if isinstance(ch, dict):
+        ch["backend"] = "sim"  # whatever the deployment file says: all simulated
+        ch.setdefault("up", True)
+c["drivers"]["mavlink"] = {"enabled": False}
+c["mavlink"]["channels"] = []
 json.dump(c, open(out + "/css.json", "w"), indent=1)
 PY
 start_css() { $B/css "$OUT/css.json" >> "$OUT/css.log" 2>&1 & S=$!; }
@@ -104,7 +111,7 @@ check("acknowledged message: QUEUED, AWAITING_ACK, DELIVERED", {x["state"] for x
 c = last("C_uplink")
 check("uplink from the ROC delivered to the TMS topic, authenticated", any(u["id"] >= 1000 and u["authenticated"] and u["bytes"] == 5 for u in c.get("uplinks", [])), c.get("uplinks"))
 dd = last("D_satcom_down")
-check("SATCOM down: make-before-break switch to MESH", dd.get("active", {}).get("channels") == ["MESH"], dd.get("active"))
+check("SATCOM down: make-before-break switch to RF_MESH", dd.get("active", {}).get("channels") == ["RF_MESH"], dd.get("active"))
 e = last("E_roc_silent")
 check("ROC silent for T_LOC_1: LOC-T1 with TX permit {P0,P1}", e.get("supervision", {}).get("stage") == "LOC-T1" and e.get("permit", {}).get("tx") == [True, True, False, False], (e.get("supervision"), e.get("permit")))
 check("LOC-T1: event LOC-T1 raised, retry exhaustion alone did not declare it earlier", any(ev["code"] == "LOC-T1" and ev["active"] for ev in e.get("events", [])), [ev["code"] for ev in e.get("events", [])][-6:])
@@ -117,7 +124,7 @@ check("SES model decided on the trigger: override, channels selected by the SES"
 if ov:
     o = ov[-1]
     check("override: permit {P0} written by the SES adapter", o["permit"].get("tx") == [True, False, False, False] and o["permit"].get("writer") == "ses_adapter", o["permit"])
-    check("override: surfaced emergency set SATCOM, RF, 4G, Wi-Fi active", o["active"]["channels"] == ["SATCOM", "RF_LOS", "CELLULAR_4G", "WIFI"], o["active"])
+    check("override: surfaced emergency set SATCOM, RF, 4G, Wi-Fi active", o["active"]["channels"] == ["SATCOM", "RF_MESH", "CELLULAR_4G", "WIFI"], o["active"])
     check("override: confirmation ALL_CHANNELS_P0 achieved", o["confirm"].get("posture") == "ALL_CHANNELS_P0" and o["confirm"].get("achieved"), o["confirm"])
     check("override: mode CM_6_EMERGENCY while LoC is still evaluated (LOC-T3)", o["supervision"]["mode"] == "CM_6_EMERGENCY" and o["supervision"]["stage"] == "LOC-T3", o["supervision"])
 h = after("H_recovery_under_override")

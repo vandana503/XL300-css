@@ -16,7 +16,8 @@ enum class Prio : uint8_t { P0 = 0, P1 = 1, P2 = 2, P3 = 3 };
 constexpr int kPrioCount = 4;
 
 // Channel instances in the order of the contract enum ChannelId (xl300::comms::ChannelId)
-enum class Chan : uint8_t { Satcom, RfLos, Wifi, Cellular4g, Mesh, Ethernet, Acoustic1, Acoustic2, EmergencyBeacon, Count };
+// the order of the contract enum ChannelId 3.10.0 (RF_LOS and MESH are one medium, RF_MESH: CR-DDS-34)
+enum class Chan : uint8_t { Satcom, Wifi, Cellular4g, RfMesh, Ethernet, Acoustic1, Acoustic2, EmergencyBeacon, Count };
 constexpr int kChanCount = static_cast<int>(Chan::Count);
 const char *toName(Chan c);
 bool chanFromName(const std::string &s, Chan &out);
@@ -57,7 +58,7 @@ struct ChannelThresholds
 };
 
 
-// Link protocol of a channel: Unified = the packet format of Pipeline.hpp (acoustic, SATCOM, 4G, Mesh); Mavlink = MAVLink 2 of the ROC
+// Link protocol of a channel: Unified = the packet format of Pipeline.hpp (acoustic, SATCOM, 4G); Mavlink = MAVLink 2 of the ROC
 // link (Wi-Fi, direct Ethernet, RF with Ethernet pass-through), handled by MavlinkGateway.
 enum class Link : uint8_t { Unified, Mavlink };
 
@@ -103,6 +104,7 @@ struct CssConfig
     size_t queueCapacityBytes = 262144;
     int reassemblyTimeoutMs = 30000;
     bool p3AnySegment = false;     // true = TMS authorised P3 outside harbour / recovery (SRS-COM-FUN-006)
+    Mode initialMode = Mode::Submerged; // mode until a TMS mission context or a PCS recovery status says otherwise (after a start, no state is kept)
     bool ethernetBypass = false;   // encryption bypass on the controlled physical interface (SRS-COM-SEC-003)
     uint8_t nodeId = 1, rocId = 100; // packet source / destination
     uint16_t acousticAddress = 0;  // remote modem address for acoustic transmissions
@@ -114,6 +116,7 @@ struct CssConfig
     std::array<double, kChanCount> bitrate{};      // nominal data rate bit/s (constraint reported to the pipeline)
     std::map<Mode, std::vector<Chan>> policy;      // channel usage policy per mode (SAD Table 2), in tie-break order
     std::vector<Chan> emergencySurfaced, emergencySubmerged; // SAD 6.3 / SRS-COM-SAF-009 order
+    std::array<double, kChanCount> emergencyHoldS{};         // under an SES override a channel is activated only after it has been usable this long, and lost only after this long unusable (s)
     struct Slot { std::string use; uint32_t durationMs; };
     std::vector<Slot> acousticSlots;               // one cycle of the acoustic schedule (DEC-29)
     CssConfig();                                    // fills the SAD defaults
