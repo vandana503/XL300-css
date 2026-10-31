@@ -5,6 +5,7 @@
 //   COM-F4        channel manager     availability, policy, make-before-break switching, power requests, acoustic schedule
 //   COM-F5        LoC supervisor      clock, LOC-T1 / T2 / T3, recovery, LOC_T3_TRIGGER
 //   SES adapter   override latch      emergency channel sequence, P0 emergency transmission, release
+#include "MavlinkGateway.hpp"
 #include "Pipeline.hpp"
 #include "Types.hpp"
 
@@ -43,12 +44,16 @@ class CssCore
     {
         bool active = false, failed = false;
         uint64_t nextTxMs = 0;
+        bool known = false, stateUsable = false; // usability observed in the last cycle, and since when it has held
+        uint64_t stateSinceMs = 0;
     };
 
     CssConfig cfg_;
     TestCipher ownCipher_;
     Cipher &cipher_;
     Pipeline pipe_;
+    std::unique_ptr<MavlinkGateway> gw_; // the ROC link protocol of the Mavlink channels
+    bool isMav(Chan c) const { return gw_ && cfg_.link[static_cast<size_t>(c)] == Link::Mavlink; }
 
     bool started_ = false;
     uint64_t startMs_ = 0, lastMs_ = 0, cycleStartUs_ = 0;
@@ -109,7 +114,8 @@ class CssCore
     std::vector<Chan> emList_;     // emergency set in use
     bool latchedStarted_ = false;
     uint32_t rejectedIssuers_ = 0;
-    uint64_t lastRejectMs_ = 0;
+    uint64_t lastRejectMs_ = 0, nextMavHbMs_ = 0, mavSinceMs_ = 0, mavFailMs_ = 0, nextMavEmergMs_ = 0;
+    int prevActive_ = -1;
     PermitOut lastPermit_;
     ActiveOut lastActive_;
     bool lastPermitValid_ = false, lastEmissionPermitted_ = true, firstSchedule_ = true;

@@ -6,6 +6,7 @@
 #include "xl300/Shutdown.hpp"
 
 #include <chrono>
+#include <stdexcept>
 #include <cstdio>
 #include <thread>
 
@@ -85,9 +86,66 @@ CssApp::CssApp(AppConfig config)
                                  config_.core.latchFile.c_str());
     }
     lastAvail_.fill(Avail::Unknown);
+    if (anyMavlinkLink(config_.core, config_.drivers))
+    {
+        links_ = std::make_unique<MavlinkLinks>(config_.core, config_.drivers);
+        const int bound = links_->open(xl300::common::steadyNowMs());
+        xl300::common::log::info("CSS", "MAVLink ROC links open: %d bound (authentication %s)", bound, config_.core.mav.authentication.c_str());
+        logLinkChanges();
+    }
+    logMedia();
 }
 
 CssApp::~CssApp() { shutdown(); }
+
+// One line per communication channel, at start: its driver (channelBackend), and for a real UDP link the platform and ROC ip:port and whether it is opened.
+// A simulated channel shows whether its ROC answers and acknowledges.
+void CssApp::logMedia() const
+{
+    xl300::common::log::info("CSS", "communication media:");
+    for (int i = 0; i < static_cast<int>(Chan::EmergencyBeacon); ++i)
+    {
+        const Chan c = static_cast<Chan>(i);
+        const std::string backend = channelBackend(config_.core, config_.drivers, c);
+        std::string line = std::string("  ") + toName(c) + ": ";
+        if (!channelEnabled(config_.drivers, c))
+            line += "disabled (media." + std::string(toName(c)) + ".enabled false): no driver, no link, not in a policy";
+        else if (backend == "mavlink")
+        {
+            const DriverConfig::UdpLink &u = config_.drivers.mavlinkLinks.at(c);
+            const std::string platform = u.platformIp + ":" + std::to_string(u.platformPort);
+            const std::string roc = u.rocIp == "auto" ? "ROC learned from its first frame" : "ROC " + u.rocIp + ":" + std::to_string(u.rocPort);
+            line += "MAVLink over UDP, ";
+            if (!u.enabled)
+                line += "disabled, platform " + platform + ", " + roc;
+            else if (links_ && links_->state(c) == MavlinkLinks::State::Bound)
+                line += "opened, platform " + platform + ", " + roc;
+            else
+                line += "NOT opened, platform " + platform + ", " + roc + " (" + (links_ ? links_->detail(c) : std::string("not started")) + ")";
+        }
+        else if (backend == "sim")
+        {
+            line += isAcoustic(c) ? "simulated acoustic loopback" : config_.core.link[static_cast<size_t>(i)] == Link::Mavlink ? "simulated MAVLink ROC" : "simulated";
+            line += std::string(", ROC answers ") + (channelRocAnswers(config_.drivers, c) ? "yes" : "no") + ", acks " + (channelRocAck(config_.drivers, c) ? "yes" : "no");
+        }
+        else if (backend == "usbl")
+            line += "acoustic modem via xl300/usbl/* (acoustic_adaptor)";
+        else
+            line += "not driven (backend none)";
+        xl300::common::log::info("CSS", "%s", line.c_str());
+    }
+}
+
+void CssApp::logLinkChanges()
+{
+    if (!links_)
+        return;
+    for (const std::string &line : links_->takeChanges())
+        if (line.find("not available") != std::string::npos)
+            xl300::common::log::error("CSS", "%s", line.c_str());
+        else
+            xl300::common::log::info("CSS", "%s", line.c_str());
+}
 
 void CssApp::shutdown()
 {
@@ -122,7 +180,7 @@ void CssApp::drainInputs(uint64_t tick)
 // integrity of the last received frame. A healthy adaptor with no recent frame is 'usable, link not exercised' (OPEN_POINTS OP-CSS-02).
 void CssApp::acousticMetrics(uint64_t tick)
 {
-    if (sim_.simulated(Chan::Acoustic1) || !acoustic_.seen)
+    if (!acoustic_.seen)
         return;
     const bool ok = acoustic_.health == xx::HealthState::HEALTH_STATE_OK || acoustic_.health == xx::HealthState::HEALTH_STATE_DEGRADED;
     const bool recentFrame = acoustic_.frameTick && tick - acoustic_.frameTick < 60000;
@@ -131,6 +189,8 @@ void CssApp::acousticMetrics(uint64_t tick)
         q = std::min(q, 0.35f);
     for (Chan c : {Chan::Acoustic1, Chan::Acoustic2})
     {
+        if (sim_.simulated(c)) // a simulated acoustic channel reports its own metrics (SimChannels::fill)
+            continue;
         ChannelIn &m = inputs_.channels[static_cast<size_t>(c)];
         m.present = true;
         m.rxTick = acoustic_.tick;
@@ -236,8 +296,11 @@ void CssApp::reportHealth(const Outputs &o)
     h.state = o.health.state == 2 ? xx::HealthState::HEALTH_STATE_FAULT
               : o.health.state == 1 ? xx::HealthState::HEALTH_STATE_DEGRADED
                                     : xx::HealthState::HEALTH_STATE_OK;
-    h.activeFaults = o.health.faults;
-    h.summary = o.health.summary + (role_.isActive() ? "" : " [standby]");
+    const int linkFaults = links_ ? links_->failedLinks() : 0; // an enabled MAVLink link that is not bound
+    if (linkFaults && h.state == xx::HealthState::HEALTH_STATE_OK)
+        h.state = xx::HealthState::HEALTH_STATE_DEGRADED;
+    h.activeFaults = static_cast<uint16_t>(o.health.faults + linkFaults);
+    h.summary = o.health.summary + (linkFaults ? " LINK-DOWN" : "") + (role_.isActive() ? "" : " [standby]");
     heartbeat_.report(h);
 }
 
@@ -253,6 +316,11 @@ void CssApp::run()
         sim_.poll(tick);
         drainInputs(tick);
         sim_.fill(inputs_, tick);
+        if (links_)
+        {
+            links_->poll(tick, inputs_);
+            logLinkChanges();
+        }
         acousticMetrics(tick);
         for (RxPacket &p : sim_.takeReplies())
             inputs_.rx.push_back(std::move(p));
@@ -269,7 +337,15 @@ void CssApp::run()
         for (const PowerReqOut &p : out.powerRequests)
             sim_.applyPower(p, tick); // the simulated PDU follows the request after a delay
         for (const TxOut &x : out.tx)
-            sim_.onTransmit(x, tick);
+        {
+            if (links_ && links_->handles(x.channel))
+            {
+                if (role_.isActive()) // only the ACTIVE replica talks to the ROC
+                    links_->send(x.channel, x.bytes, tick);
+            }
+            else
+                sim_.onTransmit(x, tick);
+        }
         reportHealth(out);
         next += period;
         std::this_thread::sleep_until(next);

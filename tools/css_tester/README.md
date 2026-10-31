@@ -11,6 +11,7 @@ browser, before the TMS, the Platform Controller, the SES and the channel device
 | Platform Controller | `pcs/recovery_status` (safe loiter, surfaced, recovery complete; a model follows LOC-T2 / T3 and completes the loiter after a delay), `pcs/comms_command` (pop-up window) |
 | SES | `ses/override` and `ses/state` at 10 Hz from `ses_a`; a model decides on `comms/loc_trigger` (asserts SES-LOC-T3 after a delay and acknowledges the trigger); manual assert with a chosen cause, and release |
 | Navigation | `nss/state` (position and its validity, for the emergency payload) |
+| TMS reports (MAVLink gateway) | the TMS model answers every authenticated ROC command with a `CMD_RESULT` (ABORT can be refused) and, when switched on, posts STATUS (1 Hz) and HEALTH / PROPULSION reports, which the gateway translates for the console |
 | Channels and ROC | the simulation file of css (`/tmp/css_sim.json`, `CSS_SIM_FILE`): per channel up / down, quality, latency, loss; the ROC answers heartbeats and acknowledgements or stays silent; uplink data from the ROC |
 
 The page shows what css publishes: LoC stage and cause, mode, supervision clock, traffic permit, queue, health, LOC_T3_TRIGGER, the override
@@ -22,12 +23,12 @@ powershell -ExecutionPolicy Bypass -File tools\css_tester\run_tester.ps1        
 powershell -ExecutionPolicy Bypass -File tools\css_tester\run_tester.ps1 -NoCss   # css runs elsewhere on the same domain
 ```
 Browser: http://localhost:8098 (`-Port`). Domain 90 by default (bench, never the vehicle domain 10). Help: the Help button of the page (`public/guide.html`).
-css and the tester must share the simulation file (same container, or the same `CSS_SIM_FILE` / `drivers.control_file`).
+css and the tester must share the simulation file (same container, or the same `CSS_SIM_FILE` / `sim.control_file`).
 
 ## Typical session
 1. Start. Chips: `css publishing`, `stage NOMINAL`, `CM_2_SURFACE_TRANSIT`, `SATCOM`.
 2. "Bench timers": T_LOC_1 20 s, T_LOC_2 60 s, T_HB 5 s. Send an acknowledged message: QUEUED, AWAITING_ACK, DELIVERED.
-3. Untick "SATCOM up": MESH takes over (events CHANNEL_SWITCH, SATCOM-FAIL).
+3. Untick "SATCOM up": RF_MESH takes over (events CHANNEL_SWITCH, SATCOM-FAIL).
 4. Untick "ROC answers heartbeats": after 20 s LOC-T1 (TX {P0,P1}), after 60 s LOC-T2 (TX {P0}); the PC model completes the loiter, css enters LOC-T3 and sends
    LOC_T3_TRIGGER; the SES model asserts after 2 s: the override takes the channel selection (SATCOM, RF, 4G, Wi-Fi), permit {P0} written by the SES adapter,
    confirmation ALL_CHANNELS_P0. Tick "surfaced" in the Platform Controller card first, otherwise the submerged emergency set (acoustic) is used.
@@ -43,11 +44,12 @@ css and the tester must share the simulation file (same container, or the same `
 | `nav` | `lat`, `lon`, `valid` |
 | `schedule` | `t_hb_s`, `t_ack_s`, `t_fb_s`, `t_loc_1_s`, `t_loc_2_s`, `t_safe_loiter_s`, `t_emergency_repeat_s`, `n_retry`, `version`, `valid` |
 | `send` | `id`, `priority` 0..3, `size` bytes, `ack`, `window_start_us`, `window_end_us` |
+| `tms` | `auto` (answer ROC commands); `refuse` (list of commands answered REFUSED, e.g. ["ABORT"]); `status_feed`; `health_feed`; `report` {JSON} with `priority`, `ack` (one report of the TMS) |
 | `popup` | `duration_s`; `close` |
 | `sim` | `channel` + `up`, `quality`, `latency_ms`, `loss_pct`; `roc_answers`; `roc_ack`; `uplink` {`text`, `priority`, `channel`, `ack`} |
 
 Output on stdout: `{"type":"state", "t", "css_alive", "supervision", "permit", "channels", "active", "pipeline", "trigger", "schedules", "confirm", "health", "deliveries", "uplinks", "events", "powers", "acoustic_tx", "inputs", "commands"}` at 5 Hz.
-`selftest.sh` runs a scripted session and checks the state lines (TC-CSS-L-nn, see docs/TEST_CASES.md).
+`selftest.sh` runs a scripted session and checks the state lines (TC-CSS-L-01..22, see docs/TEST_CASES.md). `selftest_mavlink.sh` runs css on a real UDP link with `tools/roc_sim` as the signed operator console (TC-CSS-L-23..34); both need `CSS_MAVLINK_KEY` (the scripts set a bench key).
 
 ## Limits
 - One stimulus source per topic: do not run the tester next to another TMS, PC or SES emulation on the same domain.

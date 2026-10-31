@@ -81,10 +81,9 @@ x::comms::ChannelId toChannelId(Chan c)
     switch (c)
     {
     case Chan::Satcom: return x::comms::ChannelId::CHANNEL_ID_SATCOM;
-    case Chan::RfLos: return x::comms::ChannelId::CHANNEL_ID_RF_LOS;
     case Chan::Wifi: return x::comms::ChannelId::CHANNEL_ID_WIFI;
     case Chan::Cellular4g: return x::comms::ChannelId::CHANNEL_ID_CELLULAR_4G;
-    case Chan::Mesh: return x::comms::ChannelId::CHANNEL_ID_MESH;
+    case Chan::RfMesh: return x::comms::ChannelId::CHANNEL_ID_RF_MESH;
     case Chan::Ethernet: return x::comms::ChannelId::CHANNEL_ID_ETHERNET;
     case Chan::Acoustic1: return x::comms::ChannelId::CHANNEL_ID_ACOUSTIC_1;
     case Chan::Acoustic2: return x::comms::ChannelId::CHANNEL_ID_ACOUSTIC_2;
@@ -97,10 +96,9 @@ Chan fromChannelId(x::comms::ChannelId c)
     switch (c)
     {
     case x::comms::ChannelId::CHANNEL_ID_SATCOM: return Chan::Satcom;
-    case x::comms::ChannelId::CHANNEL_ID_RF_LOS: return Chan::RfLos;
     case x::comms::ChannelId::CHANNEL_ID_WIFI: return Chan::Wifi;
     case x::comms::ChannelId::CHANNEL_ID_CELLULAR_4G: return Chan::Cellular4g;
-    case x::comms::ChannelId::CHANNEL_ID_MESH: return Chan::Mesh;
+    case x::comms::ChannelId::CHANNEL_ID_RF_MESH: return Chan::RfMesh;
     case x::comms::ChannelId::CHANNEL_ID_ETHERNET: return Chan::Ethernet;
     case x::comms::ChannelId::CHANNEL_ID_ACOUSTIC_1: return Chan::Acoustic1;
     case x::comms::ChannelId::CHANNEL_ID_ACOUSTIC_2: return Chan::Acoustic2;

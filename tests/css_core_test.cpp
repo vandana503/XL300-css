@@ -24,6 +24,7 @@ void check(bool ok, const char *id, const std::string &what, const std::string &
 CssConfig testConfig()
 {
     CssConfig c;
+    c.emergencyHoldS.fill(0.0); // the emergency tests check the activation itself; TC-CSS-C-70 checks the hold
     c.tHbS = 5;
     c.tAckS = 2;
     c.tFbS = 4;
@@ -308,13 +309,13 @@ void pipelineTests()
         uint32_t id;
         bool last, f = false;
         Prio pr;
-        while (p.next(Chan::Mesh, 1400, {true, true, true, true}, raw, id, last, pr, f))
+        while (p.next(Chan::RfMesh, 1400, {true, true, true, true}, raw, id, last, pr, f))
             order.push_back(id);
         check(order == std::vector<uint32_t>{0, 1, 2, 3}, "TC-CSS-P-06", "units leave in priority order P0, P1, P2, P3 whatever the arrival order");
         p.submit(5, 2, false, filler(10), rec);
         p.submit(4, 1, false, filler(10), rec);
         order.clear();
-        while (p.next(Chan::Mesh, 1400, {true, true, false, false}, raw, id, last, pr, f))
+        while (p.next(Chan::RfMesh, 1400, {true, true, false, false}, raw, id, last, pr, f))
             order.push_back(id);
         check(order == std::vector<uint32_t>{4} && p.hasQueued(Prio::P2), "TC-CSS-P-07", "a class not permitted stays queued, the permitted ones go");
     }
@@ -359,9 +360,9 @@ void pipelineTests()
         p.next(Chan::Satcom, 256, {true, true, true, true}, raw, id, last, pr, f);
         q.receive(Chan::Satcom, raw, 1);
         int packets = 2;
-        while (p.next(Chan::Mesh, 1400, {true, true, true, true}, raw, id, last, pr, f))
+        while (p.next(Chan::RfMesh, 1400, {true, true, true, true}, raw, id, last, pr, f))
         {
-            r = q.receive(Chan::Mesh, raw, 2);
+            r = q.receive(Chan::RfMesh, raw, 2);
             ++packets;
         }
         check(r.kind == Pipeline::Rx::Kind::Data && r.payload == big && packets < 8, "TC-CSS-P-10",
@@ -376,13 +377,13 @@ void pipelineTests()
         uint32_t id;
         bool last, f = false;
         Prio pr;
-        p.next(Chan::Mesh, 300, {true, true, true, true}, a, id, last, pr, f);
-        p.next(Chan::Mesh, 300, {true, true, true, true}, b, id, last, pr, f);
-        q.receive(Chan::Mesh, a, 100);
-        const Pipeline::Rx dup = q.receive(Chan::Mesh, a, 101);
+        p.next(Chan::RfMesh, 300, {true, true, true, true}, a, id, last, pr, f);
+        p.next(Chan::RfMesh, 300, {true, true, true, true}, b, id, last, pr, f);
+        q.receive(Chan::RfMesh, a, 100);
+        const Pipeline::Rx dup = q.receive(Chan::RfMesh, a, 101);
         check(dup.kind == Pipeline::Rx::Kind::Discarded && q.discardedRx() == 1, "TC-CSS-P-11", "duplicate fragment discarded (SRS-COM-FUN-010)");
         q.expire(100 + cfg.reassemblyTimeoutMs + 1000);
-        const Pipeline::Rx late = q.receive(Chan::Mesh, b, 100 + cfg.reassemblyTimeoutMs + 1001);
+        const Pipeline::Rx late = q.receive(Chan::RfMesh, b, 100 + cfg.reassemblyTimeoutMs + 1001);
         check(late.kind == Pipeline::Rx::Kind::None && q.discardedRx() == 2, "TC-CSS-P-12", "incomplete unit discarded after the reassembly timeout");
     }
     // TC-CSS-P-13 eviction P3 -> P2 -> P1, P0 never discarded (SRS-COM-SAF-001)
@@ -569,10 +570,10 @@ void channelTests()
         r.seconds(1);
         auto st = [&](Chan c) { return r.o.channels[static_cast<size_t>(c)].availability; };
         check(st(Chan::Satcom) == Avail::Available, "TC-CSS-C-25", "good metrics: AVAILABLE");
-        r.quality[static_cast<int>(Chan::Mesh)] = 0.3f;
+        r.quality[static_cast<int>(Chan::RfMesh)] = 0.3f;
         r.quality[static_cast<int>(Chan::Wifi)] = 0.05f;
         r.tick();
-        check(st(Chan::Mesh) == Avail::Degraded && st(Chan::Wifi) == Avail::Unavailable, "TC-CSS-C-26", "quality below the thresholds: DEGRADED / UNAVAILABLE");
+        check(st(Chan::RfMesh) == Avail::Degraded && st(Chan::Wifi) == Avail::Unavailable, "TC-CSS-C-26", "quality below the thresholds: DEGRADED / UNAVAILABLE");
         r.in.channels[0].powered = true;
         r.tick();
         Rig s;
@@ -598,7 +599,7 @@ void channelTests()
         r.up[static_cast<int>(Chan::Satcom)] = false;
         r.request(50, 0, 40);
         r.tick();
-        check(r.activeChan() == Chan::Mesh && r.ev("CHANNEL_SWITCH") >= 2, "TC-CSS-C-28", "active channel lost: the next channel of the policy (MESH) takes over");
+        check(r.activeChan() == Chan::RfMesh && r.ev("CHANNEL_SWITCH") >= 2, "TC-CSS-C-28", "active channel lost: the next channel of the policy (MESH) takes over");
         r.seconds(1);
         check(!r.rocData.empty() && r.rocData.back().id == 50, "TC-CSS-C-29", "the queued P0 unit is delivered on the new channel, nothing lost (SRS-COM-FUN-016)");
         // degraded active channel stays until T_FB, then the alternative is taken when it is better
@@ -608,7 +609,7 @@ void channelTests()
         d.seconds(2);
         const bool stayed = d.activeChan() == Chan::Satcom;
         d.seconds(3);
-        check(stayed && d.activeChan() == Chan::Mesh, "TC-CSS-C-30", "degraded channel kept for T_FB, then the available alternative is selected");
+        check(stayed && d.activeChan() == Chan::RfMesh, "TC-CSS-C-30", "degraded channel kept for T_FB, then the available alternative is selected");
     }
     // TC-CSS-C-31 policy per mode
     {
@@ -656,9 +657,9 @@ void channelTests()
         Rig r;
         r.seconds(1);
         r.up[static_cast<int>(Chan::Satcom)] = false;
-        r.up[static_cast<int>(Chan::Mesh)] = false;
+        r.up[static_cast<int>(Chan::RfMesh)] = false;
         r.seconds(1);
-        check(std::any_of(r.power.begin(), r.power.end(), [](const PowerReqOut &p) { return p.on && (p.channel == Chan::Satcom || p.channel == Chan::Mesh); }),
+        check(std::any_of(r.power.begin(), r.power.end(), [](const PowerReqOut &p) { return p.on && (p.channel == Chan::Satcom || p.channel == Chan::RfMesh); }),
               "TC-CSS-C-37", "no usable channel: power request for the policy channel to the Platform Controller (SRS-COM-IF-005)");
     }
     // TC-CSS-C-38 acoustic transmissions only in messaging slots
@@ -703,7 +704,7 @@ void dataTests()
         r.seconds(9);
         check(r.dl(Delivery::Retry, 61) == 2 && r.dl(Delivery::Failed, 61) == 1 && r.ev("MSG_DELIVERY_FAILED") == 1, "TC-CSS-C-41",
               "T_ACK, N_RETRY = 2 retries, then FAILED with MSG_DELIVERY_FAILED (SRS-COM-FUN-022)");
-        check(r.o.supervision.stage == Stage::Nominal && r.activeChan() == Chan::Mesh, "TC-CSS-C-42", "retry exhaustion requests fallback (next channel) but does not declare LOC-T1");
+        check(r.o.supervision.stage == Stage::Nominal && r.activeChan() == Chan::RfMesh, "TC-CSS-C-42", "retry exhaustion requests fallback (next channel) but does not declare LOC-T1");
     }
     // TC-CSS-C-43 request validation
     {
@@ -773,6 +774,19 @@ void dataTests()
 // ---------------------------------------------------------------- SES override
 void overrideTests()
 {
+    // TC-CSS-C-70 under an override a channel is activated only after its hold time (emergency_hold_s, 30 s in the shipped configuration)
+    {
+        CssConfig c = testConfig();
+        c.emergencyHoldS.fill(5.0);
+        Rig r(c);
+        r.segment = 3;
+        r.seconds(2);
+        r.assertSes(7, {"SES-NAV-INVALID"});
+        r.seconds(2);
+        const bool early = r.o.active.channels.empty();
+        r.seconds(5);
+        check(early && r.o.active.channels.size() == 2, "TC-CSS-C-70", "under the override the acoustic units are activated only after the hold time (5 s here), not at once");
+    }
     // TC-CSS-C-49 assertion, emergency sequence, P0 emergency payload
     {
         Rig r;
@@ -870,7 +884,7 @@ void overrideTests()
         r.in.recovery = {true, SafeLoiter::NotStarted, true, false};
         r.assertSes(14, {"SES-A"});
         r.seconds(2);
-        check(r.o.active.channels == std::vector<Chan>{Chan::Satcom, Chan::RfLos, Chan::Cellular4g, Chan::Wifi}, "TC-CSS-C-62", "surfaced emergency set: SATCOM, RF, 4G, Wi-Fi in this order");
+        check(r.o.active.channels == std::vector<Chan>{Chan::Satcom, Chan::RfMesh, Chan::Cellular4g, Chan::Wifi}, "TC-CSS-C-62", "surfaced emergency set: SATCOM, RF, 4G, Wi-Fi in this order");
     }
     // TC-CSS-C-63 release
     {

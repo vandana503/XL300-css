@@ -63,6 +63,16 @@
     <div class="row"><label>Pop-up window s <input id="p-dur" type="number" value="30"></label><button id="p-open">Open pop-up (PC command)</button><button id="p-close">Close</button></div>
   </div>
   <div class="card">
+    <h2>TMS model <small>reports and command results for the MAVLink gateway</small></h2>
+    <div class="row">
+      <label class="checks"><input type="checkbox" id="tm-auto" checked> answer ROC commands (CMD_RESULT)</label>
+      <label class="checks"><input type="checkbox" id="tm-status"> STATUS report 1 Hz</label>
+      <label class="checks"><input type="checkbox" id="tm-health"> HEALTH / PROPULSION reports</label>
+      <label class="checks"><input type="checkbox" id="tm-refuse"> refuse ABORT</label>
+      <button id="tm-apply">Apply</button>
+    </div>
+  </div>
+  <div class="card">
     <h2>Platform Controller <small>xl300/pcs/recovery_status</small></h2>
     <div class="grid2">
       <label>Safe loiter <select id="pc-loiter"><option>NOT_STARTED</option><option>ACTIVE</option><option>COMPLETED</option><option>ABORTED</option></select></label>
@@ -128,7 +138,7 @@
     <div id="o-atx" class="log"></div>
   </div>
   <div class="card"><h2>Message delivery <small>xl300/comms/message_delivery</small></h2><div id="o-del" class="log"></div></div>
-  <div class="card"><h2>Uplink to the TMS <small>xl300/comms/uplink</small></h2><div id="o-up" class="log"></div></div>
+  <div class="card"><h2>Uplink to the TMS <small>xl300/comms/uplink (ROC commands, JSON)</small></h2><div id="o-up" class="log"></div></div>
   <div class="card"><h2>Events and power requests <small>xl300/comms/event, power_request</small></h2><div id="o-ev" class="log"></div></div>
   <div class="card"><h2>Commands sent</h2><div id="cmds" class="log"></div></div>
   <div class="card"><h2>Raw state</h2><pre id="raw" class="raw">waiting for the tester...</pre></div>

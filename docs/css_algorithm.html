@@ -16,7 +16,7 @@ code,pre { background:var(--card); border-radius:4px; font-size:13px; } code { p
 </head>
 <body>
 <h1>css - how the Communication Subsystem works</h1>
-<p><small>Created 29 Oct 2026 · USW · SAD UMS-SAD-003 R00 V10, SRS-COM-*, contract xl300-dds-v3 3.6.0. This page describes the code in <code>src/core</code>; the requirement status is in the README.</small></p>
+<p><small>Created 29 Oct 2026 · USW · SAD UMS-SAD-003 R00 V10, SRS-COM-*, contract xl300-dds-v3 3.10.0. This page describes the code in <code>src/core</code>; the requirement status is in the README.</small></p>
 
 <h2>1. One cycle</h2>
 <p>css runs the same cycle on every replica (css_a, css_b, css_c) every 100 ms: take what arrived on every reader, make <b>one</b> call of <code>CssCore::step</code>, publish what is due. Only the ACTIVE replica writes to the bus. The core has no DDS, no clock and no thread: time comes in as a steady millisecond tick (supervision, timers) and as UTC microseconds (windows, sample times).</p>
@@ -52,12 +52,12 @@ drain readers -> channel metrics (assess) -> comms_schedule (apply) -> SES overr
 <h2>4. Channels (COM-F4)</h2>
 <table>
 <tr><th>Mode (mission segment)</th><th>Channels in order</th></tr>
-<tr><td>Harbour (OM_1, OM_13)</td><td>Wi-Fi, Mesh, Ethernet</td></tr>
-<tr><td>Surface transit (OM_2)</td><td>SATCOM, Mesh</td></tr>
+<tr><td>Harbour (OM_1, OM_13)</td><td>Wi-Fi, RF_MESH, Ethernet</td></tr>
+<tr><td>Surface transit (OM_2)</td><td>SATCOM, RF_MESH</td></tr>
 <tr><td>Submerged (others)</td><td>Acoustic A, Acoustic B</td></tr>
 <tr><td>Covert (discretion COVERT)</td><td>none: silent (an emergency set is used in LOC-T3 and under override)</td></tr>
 <tr><td>Pop-up (OM_9 or PC window)</td><td>SATCOM</td></tr>
-<tr><td>Recovery (OM_10, after a release)</td><td>SATCOM, Mesh, Wi-Fi, 4G</td></tr>
+<tr><td>Recovery (OM_10, after a release)</td><td>SATCOM, RF_MESH, Wi-Fi, 4G</td></tr>
 <tr><td>Emergency (override)</td><td>submerged: Acoustic A, B; surfaced: SATCOM, RF, 4G, Wi-Fi</td></tr>
 </table>
 <p>A channel is AVAILABLE, DEGRADED or UNAVAILABLE from its metrics and thresholds; metrics older than the stale limit make it UNKNOWN (never treated as AVAILABLE); an unpowered channel is UNAVAILABLE and gets a power request to the PC. One channel is active. If it is lost, the next permitted channel that is <b>already confirmed usable</b> takes over in the same cycle (make-before-break: the old one is released only when the new one is usable); a degraded active channel is kept for T_FB. A mast channel is never requested while the vehicle is submerged outside a pop-up window. Acoustic frames wait for a messaging slot of the schedule css publishes.</p>
@@ -69,6 +69,22 @@ drain readers -> channel metrics (assess) -> comms_schedule (apply) -> SES overr
 <li><b>Held</b>: a further cause is added without restarting; losing the SES link raises <code>SES_LINK_FAULT</code> and changes nothing else; LoC supervision keeps running but permits and fallback do not change; a restart restores the latch.</li>
 <li><b>Release</b>: only an authenticated NOT_ASSERTED sample. Emergency transmission stops, the mode is Recovery until the PC reports recovery complete, the permit follows the LoC stage again, and a confirmation <code>RELEASED</code> is sent.</li>
 </ol>
-<div class="note">Where the code is not final: the cipher is a placeholder, the non-acoustic channels are simulated, the ROC link protocol is not implemented, and authentication of the SES is the writer source on the safety partition. See <code>OPEN_POINTS.md</code>.</div>
+<h2>6. MAVLink ROC link (SRS-COM-IF-010)</h2>
+<p>The ROC does not speak the unified packet: on the IP channels (Wi-Fi, direct Ethernet, RF_MESH with Ethernet pass-through) the link protocol is MAVLink 2 of the XL300 dialect over UDP. <code>mavlink.channels</code> selects the channels; the others (SATCOM, 4G, Mesh, acoustic) keep the unified packet until their ROC link is decided. The <b>MAVLink gateway</b> is the only place where the ROC protocol is understood; the TMS sees JSON on <code>comms/uplink</code> and <code>comms/comms_request</code>.</p>
+<table>
+<tr><th>Direction</th><th>From</th><th>To</th></tr>
+<tr><td>Down</td><td>STATUS, ENERGY, PHASE, WAYPOINT reports</td><td>OVERVIEW_DATA (position, depth, mission, phase, waypoint, state of charge and every field the TMS reports; the rest is NaN)</td></tr>
+<tr><td>Down</td><td>HEALTH / PROPULSION reports</td><td>HEALTH_STATUS_DATA / PROPULSION_STATUS</td></tr>
+<tr><td>Down</td><td>CMD_RESULT <code>{cmd, result, msg}</code></td><td>COMMAND_ACK of the ROC command whose uplink message id is <code>msg</code> (ACCEPTED, DENIED for REFUSED, FAILED otherwise or after the time-out)</td></tr>
+<tr><td>Down</td><td>EVENT, CONTACT, MISSION_RESULT, ...</td><td>no message in the dialect: not sent, counted, logged</td></tr>
+<tr><td>Up</td><td>HEARTBEAT</td><td>the end-to-end exchange of the supervision clock</td></tr>
+<tr><td>Up</td><td>COMMAND_LONG DO_SET_MODE, MISSION_START, MISSION_ABORT, REQUEST_ACTION, SHUTDOWN, DROP_WEIGHT</td><td><code>{"cmd":"SET_MODE"|"START"|"ABORT"|"HOLD"|"FLOAT"|"SURFACE"|"GOTO"|"SHUTDOWN"|"DROP_WEIGHT", ...}</code>, P1 (P0 for abort, shutdown and drop weight)</td></tr>
+<tr><td>Up</td><td>SEMI_AUTO_DATA</td><td><code>{"cmd":"SEMI_AUTO","heading_deg","speed_mps","depth_m","time_s"}</code>, only in SEMI_AUTO mode</td></tr>
+<tr><td>Up</td><td>FILE_TRANSFER_PROTOCOL (create, write at offsets, terminate)</td><td><code>{"cmd":"MISSION_LOAD","file","mission":{...}}</code> if the compact JSON fits the 4096 byte unit, else NAK; the file is stored</td></tr>
+<tr><td>Local</td><td>SET_MESSAGE_INTERVAL, REQUEST_MESSAGE</td><td>per message rate (-1 off) and one-shot; answered by css itself</td></tr>
+</table>
+<p><b>Authentication</b>: with <code>signing</code> every frame must carry a valid MAVLink 2 signature of the shared key (a new stream's timestamp within one minute, strictly increasing afterwards, so a replay is rejected); the frames of the vehicle are signed too. A valid frame is passed to the TMS as <code>authenticated</code>; the TMS ignores commands that are not. Signing is not encryption (OP-CSS-16).</p>
+<p><b>Supervision on this link</b>: the vehicle sends its HEARTBEAT every second (system state EMERGENCY under an override); every ROC HEARTBEAT is an exchange; no ROC heartbeat for <code>link_timeout_s</code> is a failed attempt. The stages, permits and recovery are those of section 3. The ACK of a command, the FTP replies and the heartbeat are link control traffic (P0); telemetry waits for its class like any unit. Under an override the emergency set may contain MAVLink channels: they carry the emergency OVERVIEW_DATA (last valid position or NaN, assertion, causes) every T_EMERG_REPEAT and the EMERGENCY heartbeat.</p>
+<div class="note">Where the code is not final: the cipher is a placeholder, SATCOM and 4G are simulated and have no ROC link protocol yet, the MAVLink link is not tested with the real ROC, and authentication of the SES is the writer source on the safety partition. See <code>OPEN_POINTS.md</code>.</div>
 </body>
 </html>

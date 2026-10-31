@@ -1,9 +1,10 @@
 #pragma once
-// Simulated channel drivers and ROC peer (driver backend "sim"): the non-acoustic channels have no device ICD yet (OPEN_POINTS OP-CSS-01),
-// so SATCOM, RF, Wi-Fi, 4G, Mesh and Ethernet (and the acoustic channels with acoustic_loopback) are simulated in process: metrics from the configuration and a control file, power requests
-// that take effect after a delay, and a ROC that answers heartbeats and acknowledgements (and can send uplink data). With
-// acoustic_loopback the acoustic channels are simulated too (no acoustic_adaptor needed); without it they use xl300/usbl/*.
+// Simulated channel drivers and ROC peer. A channel is simulated when its driver is "sim" (channelBackend, ConfigLoad.hpp): the channels
+// without a device ICD yet (OPEN_POINTS OP-CSS-01: SATCOM, RF, Wi-Fi, 4G, Mesh, Ethernet) and the acoustic channels with acoustic_loopback. A simulated channel has
+// metrics from the configuration and the control file, power requests that take effect after a delay, and a ROC that answers heartbeats and acknowledgements
+// (roc_answers / roc_ack per channel) and can send uplink data. A channel on "mavlink" or "usbl" is not simulated here.
 #include "ConfigLoad.hpp"
+#include "RocPeer.hpp"
 #include "core/Pipeline.hpp"
 
 #include <array>
@@ -21,8 +22,9 @@ class SimChannels
     // a transmission of the core: the ROC peer answers (replies are returned by takeReplies on the next cycle)
     void onTransmit(const TxOut &t, uint64_t nowMs);
     std::vector<RxPacket> takeReplies();
-    bool simulated(Chan c) const { return drv_.backend == "sim" && c != Chan::EmergencyBeacon && (!isAcoustic(c) || drv_.acousticLoopback); }
-    bool rocAnswers() const { return rocAnswers_; }
+    bool simulated(Chan c) const { return c != Chan::EmergencyBeacon && channelBackend(cfg_, drv_, c) == "sim"; }
+    bool anySimulated() const;
+    bool rocAnswers(Chan c) const { return rocAnswers_[static_cast<size_t>(c)]; }
 
   private:
     struct State
@@ -38,7 +40,9 @@ class SimChannels
     Pipeline peer_;
     std::array<State, kChanCount> st_{};
     std::vector<RxPacket> replies_;
-    bool rocAnswers_, rocAck_;
+    RocPeer rocPeer_;          // the operator console of the simulated MAVLink channels
+    uint64_t nextRocHbMs_ = 0;
+    std::array<bool, kChanCount> rocAnswers_{}, rocAck_{};
     uint64_t lastPollMs_ = 0;
     int lastUplinkSeq_ = 0;
     void settlePower(uint64_t nowMs);

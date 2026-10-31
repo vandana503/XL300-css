@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "id": "demo2",
+  "name": "demo2",
+  "savedAt": "2026-08-12T04:49:45.999Z",
+  "savedBy": "operator",
+  "controlMode": "standby",
+  "activeTool": "route",
+  "segments": {
+    "mission": [
+      {
+        "id": "1",
+        "lat": "17.6203",
+        "lon": "83.2655",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      },
+      {
+        "id": "2",
+        "lat": "17.6052",
+        "lon": "83.2668",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      },
+      {
+        "id": "3",
+        "lat": "17.6045",
+        "lon": "83.2799",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      },
+      {
+        "id": "4",
+        "lat": "17.6085",
+        "lon": "83.2922",
+        "speed": "5",
+        "depth": "2",
+        "surveillance": {
+          "enabled": false,
+          "passes": 1
+        }
+      }
+    ],
+    "geofence": [
+      {
+        "id": "1",
+        "lat": "17.6288",
+        "lon": "83.2696",
+        "payloads": [],
+        "rules": []
+      },
+      {
+        "id": "2",
+        "lat": "17.6072",
+        "lon": "83.2249",
+        "payloads": [],
+        "rules": []
+      },
+      {
+        "id": "3",
+        "lat": "17.5797",
+        "lon": "83.2455",
+        "payloads": [],
+        "rules": []
+      },
+      {
+        "id": "4",
+        "lat": "17.5862",
+        "lon": "83.2737",
+        "payloads": [],
+        "rules": []
+      },
+      {
+        "id": "5",
+        "lat": "17.6067",
+        "lon": "83.3135",
+        "payloads": [],
+        "rules": []
+      }
+    ],
+    "exclude": [
+      {
+        "id": "1",
+        "points": [
+          {
+            "lat": "17.6124",
+            "lon": "83.2552"
+          },
+          {
+            "lat": "17.5987",
+            "lon": "83.2421"
+          },
+          {
+            "lat": "17.5829",
+            "lon": "83.2256"
+          },
+          {
+            "lat": "17.5895",
+            "lon": "83.2531"
+          }
+        ]
+      }
+    ]
+  },
+  "missionPoints": {
+    "homePoint": {
+      "lat": "",
+      "lon": ""
+    },
+    "safeHavens": [
+      {
+        "id": "1",
+        "lat": "17.7374",
+        "lon": "83.5147",
+        "depth": ""
+      },
+      {
+        "id": "2",
+        "lat": "17.7125",
+        "lon": "83.3842",
+        "depth": ""
+      },
+      {
+        "id": "3",
+        "lat": "17.6667",
+        "lon": "83.4378",
+        "depth": ""
+      },
+      {
+        "id": "4",
+        "lat": "17.6667",
+        "lon": "83.5435",
+        "depth": ""
+      }
+    ]
+  }
+}

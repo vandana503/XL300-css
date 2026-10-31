@@ -7,10 +7,9 @@ const char *toName(Chan c)
     switch (c)
     {
     case Chan::Satcom: return "SATCOM";
-    case Chan::RfLos: return "RF_LOS";
     case Chan::Wifi: return "WIFI";
     case Chan::Cellular4g: return "CELLULAR_4G";
-    case Chan::Mesh: return "MESH";
+    case Chan::RfMesh: return "RF_MESH";
     case Chan::Ethernet: return "ETHERNET";
     case Chan::Acoustic1: return "ACOUSTIC_1";
     case Chan::Acoustic2: return "ACOUSTIC_2";
@@ -21,6 +20,11 @@ const char *toName(Chan c)
 
 bool chanFromName(const std::string &s, Chan &out)
 {
+    if (s == "RF_LOS" || s == "MESH") // the names before contract 3.10.0: one medium, RF_MESH
+    {
+        out = Chan::RfMesh;
+        return true;
+    }
     for (int i = 0; i < kChanCount; ++i)
         if (s == toName(static_cast<Chan>(i)))
         {
@@ -33,7 +37,7 @@ bool chanFromName(const std::string &s, Chan &out)
 bool isWireless(Chan c) { return c != Chan::Ethernet && c != Chan::EmergencyBeacon; }
 bool isMastDependent(Chan c)
 {
-    return c == Chan::Satcom || c == Chan::RfLos || c == Chan::Wifi || c == Chan::Cellular4g || c == Chan::Mesh;
+    return c == Chan::Satcom || c == Chan::Wifi || c == Chan::Cellular4g || c == Chan::RfMesh;
 }
 bool isAcoustic(Chan c) { return c == Chan::Acoustic1 || c == Chan::Acoustic2; }
 
@@ -107,16 +111,17 @@ const char *toName(Delivery d)
 CssConfig::CssConfig()
 {
     using C = Chan;
-    policy[Mode::Harbour] = {C::Wifi, C::Mesh, C::Ethernet};
-    policy[Mode::SurfaceTransit] = {C::Satcom, C::Mesh};
+    policy[Mode::Harbour] = {C::Wifi, C::RfMesh, C::Ethernet};
+    policy[Mode::SurfaceTransit] = {C::Satcom, C::RfMesh};
     policy[Mode::Submerged] = {C::Acoustic1, C::Acoustic2};
     policy[Mode::Covert] = {};
     policy[Mode::Popup] = {C::Satcom};
-    policy[Mode::Recovery] = {C::Satcom, C::Mesh, C::Wifi, C::Cellular4g};
-    emergencySurfaced = {C::Satcom, C::RfLos, C::Cellular4g, C::Wifi};
+    policy[Mode::Recovery] = {C::Satcom, C::RfMesh, C::Wifi, C::Cellular4g};
+    emergencySurfaced = {C::Satcom, C::RfMesh, C::Cellular4g, C::Wifi};
     emergencySubmerged = {C::Acoustic1, C::Acoustic2};
-    mtu = {256, 1400, 1400, 1400, 1400, 1400, 900, 900, 64};          // Iridium SBD-class burst, IP links, acoustic frame
-    bitrate = {2400, 1e6, 5e7, 1e7, 1e6, 1e8, 1000, 1000, 100};
+    emergencyHoldS.fill(30.0); // t_activation_s: a channel must be confirmed for this long before it transmits for the override
+    mtu = {256, 1400, 1400, 1400, 1400, 900, 900, 64};          // Iridium SBD-class burst, IP links, acoustic frame
+    bitrate = {2400, 5e7, 1e7, 1e6, 1e8, 1000, 1000, 100};
     acousticSlots = {{"POSITIONING", 2000}, {"MESSAGING", 2000}, {"IDLE", 1000}};
 }
 

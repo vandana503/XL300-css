@@ -1,7 +1,7 @@
 "use strict";
 // css tester page: drives the bench tester (JSON commands via POST /api/cmd) and shows what the CSS publishes.
 const $ = (id) => document.getElementById(id);
-const CHANNELS = ["SATCOM", "RF_LOS", "WIFI", "CELLULAR_4G", "MESH", "ETHERNET", "ACOUSTIC_1", "ACOUSTIC_2"];
+const CHANNELS = ["SATCOM", "WIFI", "CELLULAR_4G", "RF_MESH", "ETHERNET", "ACOUSTIC_1", "ACOUSTIC_2"];
 
 async function send(obj) {
   try {
@@ -34,6 +34,7 @@ $("pc-apply").onclick = () => send({ cmd: "pcs", safe_loiter: $("pc-loiter").val
 $("se-apply").onclick = () => send({ cmd: "ses", auto: checked("se-auto"), delay_s: +$("se-delay").value, feed: checked("se-feed") });
 $("se-assert").onclick = () => send({ cmd: "ses", state: "ASSERTED", cause: $("se-cause").value });
 $("se-release").onclick = () => send({ cmd: "ses", state: "NOT_ASSERTED" });
+$("tm-apply").onclick = () => send({ cmd: "tms", auto: checked("tm-auto"), status_feed: checked("tm-status"), health_feed: checked("tm-health"), refuse: checked("tm-refuse") ? ["ABORT"] : [] });
 $("n-apply").onclick = () => send({ cmd: "nav", lat: +$("n-lat").value, lon: +$("n-lon").value, valid: checked("n-valid") });
 $("t-fast").onclick = () => send({ cmd: "schedule", version: "bench-fast", t_hb_s: 5, t_ack_s: 2, t_fb_s: 4, t_loc_1_s: 20, t_loc_2_s: 60, t_safe_loiter_s: 30, t_emergency_repeat_s: 5, n_retry: 2 });
 $("t-sad").onclick = () => send({ cmd: "schedule", version: "sad-" + Date.now() % 100000 });
@@ -79,7 +80,7 @@ function onState(s) {
   setText("o-sched", Object.keys(sc).map((u) => `unit ${u}: ${sc[u].slots.map((x) => x.use[0] + x.ms).join(" ")} emission ${sc[u].emission ? "permitted" : "NO (receive only)"}`).join(" | ") || "-");
   $("o-atx").innerHTML = (s.acoustic_tx || []).slice().reverse().map((a) => `<div>${clock(a.t)} unit ${a.unit} ${a.bytes} bytes</div>`).join("") || "<div>none</div>";
   $("o-del").innerHTML = (s.deliveries || []).slice().reverse().map((d) => `<div class="${d.state === "FAILED" ? "bad" : d.state === "DELIVERED" ? "ok" : ""}">#${d.id} ${d.priority} ${d.state} ${d.channel} retry ${d.retry}</div>`).join("") || "<div>none</div>";
-  $("o-up").innerHTML = (s.uplinks || []).slice().reverse().map((u) => `<div>#${u.id} ${u.priority} ${u.channel} ${u.bytes} bytes${u.authenticated ? "" : " (not authenticated)"}</div>`).join("") || "<div>none</div>";
+  $("o-up").innerHTML = (s.uplinks || []).slice().reverse().map((u) => `<div class="${u.authenticated ? "" : "bad"}">#${u.id} ${u.priority} ${u.channel} ${esc(u.cmd || "")} ${esc(u.text || "")}${u.authenticated ? "" : " (not authenticated)"}</div>`).join("") || "<div>none</div>";
   const evs = (s.events || []).map((e) => ({ t: e.t, cls: e.severity === "CRITICAL" ? "bad" : e.severity === "DEGRADED" ? "warn" : "", txt: `${esc(e.code)}${e.active ? "" : " (cleared)"} ${esc(e.text)}` }));
   const pw = (s.powers || []).map((p) => ({ t: p.t, cls: "", txt: `power ${p.on ? "ON" : "OFF"} ${p.channel} (${esc(p.reason)})` }));
   $("o-ev").innerHTML = evs.concat(pw).sort((a, b) => b.t - a.t).map((e) => `<div class="${e.cls}">${clock(e.t)} ${e.txt}</div>`).join("") || "<div>none</div>";

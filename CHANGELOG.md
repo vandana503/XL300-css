@@ -4,7 +4,19 @@ All notable changes to css. Format: GitFlow (GIT.md), newest first.
 
 ## [Unreleased]
 
+### Changed
+- One name for the RF medium (contract 3.10.0, CR-DDS-34, DEC-40): `Chan::RfLos` and `Chan::Mesh` become `Chan::RfMesh` ("RF_MESH"; the enum follows the contract `ChannelId` order). The names RF_LOS and MESH are accepted as aliases in the configuration (renamed at load; both in one file is refused). Built on SDK 3.10.0-1, not wire compatible with 3.9.x components. `config/css.json` has the media / sim / mavlink layout: every channel is a `media` entry (`enabled`, `protocol`, `backend`), `sim` and `mavlink` hold the settings of all simulated and all MAVLink media; a disabled medium has no driver and leaves the policies and the emergency set; the older `drivers` layout is still read (TC-CSS-M-62..67). The tests read `tests/config/css_reference.json`. The self tests set their own driver, emergency hold and signing values and no longer depend on the deployment `config/css.json`.
+
 ### Added
+- MAVLink ROC link (SRS-COM-IF-010, from the old CSS `CommSubSystem`): `MavlinkGateway` (MAVLink 2, XL300 dialect in `third_party/mavlink`) translates between the
+  MAVLink frames of the operator console and the JSON reports / commands of the TMS (OVERVIEW_DATA, HEALTH_STATUS_DATA, PROPULSION_STATUS, COMMAND_ACK; DO_SET_MODE,
+  MISSION_START, MISSION_ABORT, REQUEST_ACTION, SHUTDOWN, DROP_WEIGHT, SEMI_AUTO_DATA, mission upload by FTP; SET_MESSAGE_INTERVAL, REQUEST_MESSAGE), with MAVLink 2
+  signing as the authentication (`CSS_MAVLINK_KEY`), the ROC heartbeat as the exchange of the supervision, link heartbeat and emergency frames. Per channel link protocol
+  (`mavlink.channels`), UDP links (`MavlinkLinks`), simulated console for the simulated links (`RocPeer`), bench console `tools/roc_sim`, TMS model in `css_tester`.
+- MAVLink links: per-link `enabled` flag (a disabled link is not opened, its channel is UNAVAILABLE); a link that cannot bind is logged, retried every 5 s and reported as `LINK-DOWN` in the health, css keeps running; addresses are validated at load; `_comment` keys are allowed in every section of `css.json` and `css.json` documents each section.
+- Driver per communication channel: `drivers.channels.<NAME>.backend` (`sim`, `none`, `mavlink` real UDP link, `usbl` acoustic adaptor) replaces the one driver for the whole node; `roc_answers` / `roc_ack` per channel; `drivers.backend`, `roc_answers`, `roc_ack` and `acoustic_loopback` are the defaults. A backend that does not fit its channel is refused at load. Control file: top-level `roc_answers` / `roc_ack` apply to every channel, a channel's own keys override them. Unit checks TC-CSS-M-58..61.
+- Start-up log of the communication media: one line per channel with its carrier (MAVLink over UDP, simulated, acoustic modem), enabled or disabled, and for the UDP links the platform and ROC ip:port and whether the link is opened.
+- Tests: `css_mav_test` (68 checks, TC-CSS-V-01..68), `css_io_test` now 61 checks (TC-CSS-M-41..61), `tools/css_tester/selftest_mavlink.sh` (12 checks, TC-CSS-L-23..34).
 - Initial CSS component on contract xl300-dds-v3 3.6.0 (SAD UMS-SAD-003 R00 V10, SRS-COM-*, SDK image 3.9.4-1): `css_core` (packet pipeline with
   priority queue, fragmentation, CRC, cipher abstraction; LoC supervision LOC-T1 / T2 / T3 with recovery and LOC_T3_TRIGGER; channel manager with
   policy, make-before-break, power requests and acoustic time sharing; SES adapter with override latch, emergency channel sequence and P0 emergency
