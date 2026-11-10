@@ -58,6 +58,7 @@ This document describes every key of `config/css.json`: what it does, the values
 | `reassembly_timeout_ms` | `30000` | `30000` | integer, ms | Unified packet pipeline: an incomplete message is dropped after this time. |
 | `queue_capacity_bytes` | `262144` | `262144` | integer, 4096 or more | Unified packet pipeline: size of the send queue. |
 | `p3_any_segment` | `false` | `false` | `true` or `false` | `true` lets priority 3 traffic go outside harbour and recovery (TMS authorisation, SRS-COM-FUN-006). |
+| `replace_types` | `["STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE"]` | list of report types (text, 1 to 24 characters) | Periodic report types of the TMS (payload `{"t": ...}`). A newer unit of one of these types replaces an older one of the same type and class that has not been sent yet, so no stale telemetry waits behind a slow or absent channel. Events, command results and acknowledged units are never replaced. An empty list switches the replacement off. |
 | `initial_mode` | `"submerged"` | `"submerged"` | `harbour` · `surface_transit` · `submerged` · `covert` · `popup` · `recovery` | Mode until a TMS mission context or a PCS recovery status says otherwise. After a start no state is kept. Any other value: the loader throws. |
 | `ethernet_bypass` | `false` | `false` | `true` or `false` | `true` sends the physical Ethernet port in plaintext. Only for a controlled interface (SRS-COM-SEC-003). |
 | `node_id` | `1` | `1` | integer, 0 to 255 | Source address of the unified packet. |
@@ -206,6 +207,7 @@ The MAVLink link to the ROC (SRS-COM-IF-010).
 | `mission_dir` | `"/var/lib/xl300/css/missions"` | `""` | directory path | Mission files received by FTP are stored here. Empty: not stored. Overridden by `CSS_MISSION_DIR`. |
 | `max_mission_bytes` | `8388608` | `8388608` | integer, bytes | Largest mission file. |
 | `uplink_unit_bytes` | `4096` | `4096` | integer, 256 to 4096 | Largest command or mission unit passed to the TMS (contract bound 4096). Other values: the loader throws. |
+| `safety_command_class` | `"P1"` | `"P0"`, `"P1"` | Class of the ROC commands `ABORT`, `SHUTDOWN` and `DROP_WEIGHT` towards the TMS. `P1` follows UMS-SD-003 6.5 (abort / return commands are C2). **Warning:** these are safety actions and ideally `P0` (never discarded, allowed in every LoC stage and under an SES override); set `P0` when the SD and SAD allow it (change request CR-CSS-01). Code default `P1`. |
 | `links` | see below | none | object | One entry per MAVLink medium with backend `mavlink`. |
 
 ### 8.1 `links`
@@ -220,6 +222,26 @@ One entry per `mavlink` medium with backend `mavlink`, with the channel name as 
 | `enabled` | not written | `true` or `false` | `false` leaves this link off. Code default `true`. |
 
 Delivered links: `WIFI` on `192.168.0.10:1245` to `192.168.0.30:1234`, `ETHERNET` on `192.168.1.10:1245` to `192.168.1.30:1234`, and `RF_MESH` on `192.168.2.10:1245` to `192.168.2.30:1234`. Only `WIFI` is enabled in `media`.
+
+### 8.2 Bench: css in Docker Desktop and the ROC on the same Windows PC
+
+`config/css.hils.json` is the configuration for this set-up: css in a container (`--network=host`, Docker Desktop with host networking enabled), the ROC on the Windows host, WIFI as the only MAVLink link, `initial_mode` `harbour`.
+
+| Setting | Value | Why |
+|---|---|---|
+| `links.WIFI.platform` | `"0.0.0.0:1245"` | **Not `127.0.0.1`.** With Docker Desktop host networking a socket bound to `127.0.0.1` cannot send to the Windows host: `sendto` fails with `Invalid argument`. css then sees every send fail, marks the link as failing (quality 0.05, UNAVAILABLE), drops the channel (`WIFI -> none`) and sends nothing at all. A socket bound to `0.0.0.0` sends and receives. |
+| `links.WIFI.roc` | `"127.0.0.1:1234"` | Reaches the ROC on the Windows host from the container. The ROC (`comm.config.json`, `roc_ip` / `roc_port`) must be listening on `1234` (`netstat -ano -p udp \| findstr ":1234"` shows a line). |
+| ROC `platform_ip` / `platform_port` | `127.0.0.1` / `1245` | The ROC sends to `127.0.0.1:1245` on the host; Docker Desktop forwards it to the container, where css receives it on `0.0.0.0:1245`. |
+
+The same rule applies to every link on this set-up: bind `0.0.0.0` (or the address of the container), never `127.0.0.1`, as soon as the peer is on the Windows host. On a real vehicle, with css on the compute node and the ROC on the LAN, bind the node's own address as in section 8.1.
+
+Further checks on this bench:
+
+- Wi-Fi is in the `harbour` and `recovery` policies only. The tester must open a harbour segment (OM_1 or OM_13); a context with another mode (for example `CM_2_SURFACE_TRANSIT`) leaves Wi-Fi out of the policy and css has no active channel.
+- css sends MAVLink only on the active channel, so the link heartbeat starts only after Wi-Fi is active. Telemetry follows when the tester (or the TMS) publishes status.
+- Start the tester with `-NoCss`; the tester's own css (`config/css.json`) would otherwise run on the same DDS domain as a second ACTIVE css.
+- A latched SES override (`config/override_latch.json`, `"asserted": true`) is restored at start and limits the permit to P0: release it in the tester or delete the file before a bench run.
+- The start-up log must say `WIFI bound 0.0.0.0:1245 ROC 127.0.0.1:1234`, and a UDP tool in listen mode on port 1234 shows a frame about once a second.
 
 ## 9. Quick check
 
