@@ -37,9 +37,9 @@
             "dependsOn": "Build"
         },
         {
-            "label": "Run css",
+            "label": "Run css (config/css.hils.json, domain 90, fixed_active)",
             "type": "shell",
-            "command": "./build/css config/css.json",
+            "command": "./build/css config/css.hils.json",
             "problemMatcher": [],
             "dependsOn": "Build"
         },
