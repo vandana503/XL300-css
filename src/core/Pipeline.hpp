@@ -53,7 +53,12 @@ class Pipeline
     Pipeline(const CssConfig &cfg, Cipher &cipher) : cfg_(cfg), cipher_(cipher) {}
 
     // COM-F1: accept an outgoing unit. false = rejected (bad priority, SRS-COM-FUN-002) - reason in `why`.
+    // `key` (optional): a queued unit with the same key and class that has not been started is dropped first (dropByKey)
     bool submit(uint32_t messageId, int priority, bool ackRequired, const Bytes &payload, std::vector<std::string> &records);
+    // drop the queued units of this key and class that have not been started; returns their message ids
+    std::vector<uint32_t> dropByKey(const std::string &key, Prio p);
+    void setKey(uint32_t messageId, const std::string &key); // marks the queued unit with this id (after submit)
+    uint32_t replaced() const { return replaced_; }
     // re-queue a unit for a retransmission
     void resubmit(uint32_t messageId, Prio p, bool ackRequired, const Bytes &payload);
     // COM-F2/F3: the next packet for `channel` honouring the transmit permit and the channel MTU. Strict priority: a queued higher class is
@@ -95,6 +100,7 @@ class Pipeline
         bool ackRequired = false;
         Bytes payload;
         size_t offset = 0;
+        std::string key;
     };
     struct Assembly
     {
@@ -111,6 +117,7 @@ class Pipeline
     std::map<uint32_t, uint64_t> completed_; // messages already delivered (late duplicate fragments are dropped)
     uint32_t nextPacketId_ = 1;
     uint16_t seq_ = 0;
+    uint32_t replaced_ = 0;
     uint32_t evictions_ = 0, discardedRx_ = 0, rejectedTx_ = 0;
     bool wireless(Chan c) const { return isWireless(c) || (c == Chan::Ethernet && !cfg_.ethernetBypass); }
 };

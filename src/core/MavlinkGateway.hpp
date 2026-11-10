@@ -55,6 +55,7 @@ class MavlinkGateway
         std::vector<Bytes> frames;
         bool mapped = false; // false: the unit has no MAVLink message in the dialect
         std::string type;    // the "t" of the unit
+        std::string note;    // a record for the log (for example a CMD_RESULT that is not sent), empty = none
     };
     Down downlink(Chan channel, const Bytes &adu);
     Bytes heartbeat(Chan channel, bool emergency);

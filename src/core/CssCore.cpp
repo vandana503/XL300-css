@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 
 namespace css {
@@ -764,6 +765,26 @@ void CssCore::ingestRequests(const Inputs &in, Outputs &o)
                 o.deliveries.push_back({r.messageId, static_cast<Prio>(r.priority), Delivery::Expired, Chan::Satcom, 0});
             continue;
         }
+        // a periodic report replaces an older one of its type that is still waiting (not acknowledged ones, not events)
+        std::string key;
+        if (!r.ackRequired && !r.payload.empty() && r.payload.front() == '{')
+        {
+            const nlohmann::json j = nlohmann::json::parse(r.payload.begin(), r.payload.end(), nullptr, false);
+            if (j.is_object() && j.contains("t") && j["t"].is_string())
+            {
+                const std::string t = j["t"].get<std::string>();
+                if (std::find(cfg_.replaceTypes.begin(), cfg_.replaceTypes.end(), t) != cfg_.replaceTypes.end())
+                    key = t;
+            }
+        }
+        if (!key.empty())
+            for (uint32_t old : pipe_.dropByKey(key, static_cast<Prio>(r.priority)))
+            {
+                tracks_.erase(old);
+                if (++replacedReports_ % 60 == 1)
+                    o.records.push_back("REPLACED: " + key + " message " + std::to_string(old) + " replaced by the newer " + std::to_string(r.messageId) + " before it was sent (" +
+                                        std::to_string(replacedReports_) + " so far)");
+            }
         const bool tracked = r.ackRequired || r.windowStartUs || r.windowEndUs;
         const bool held = r.windowStartUs && in.nowUs < r.windowStartUs;
         if (tracked)
@@ -781,6 +802,8 @@ void CssCore::ingestRequests(const Inputs &in, Outputs &o)
         }
         if (!held && !pipe_.submit(r.messageId, r.priority, r.ackRequired, r.payload, o.records))
             tracks_.erase(r.messageId);
+        else if (!held && !key.empty())
+            pipe_.setKey(r.messageId, key);
     }
 }
 
@@ -943,6 +966,8 @@ void CssCore::transmit(const Inputs &in, Outputs &o)
             const MavlinkGateway::Down d = gw_->downlink(c, payload);
             for (const Bytes &f : d.frames)
                 sendRaw(c, f, o);
+            if (!d.note.empty())
+                o.records.push_back(d.note);
             if (!d.mapped)
                 o.records.push_back("unit " + std::to_string(id) + " (" + (d.type.empty() ? "not JSON" : d.type) + ") has no MAVLink message in the dialect: not sent on " + toName(c) + " (OP-CSS-13)");
             auto it = tracks_.find(id);

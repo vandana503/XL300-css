@@ -48,6 +48,48 @@ const char *modeName(int m)
     }
 }
 
+// ROC control modes (OVERVIEW_DATA.control_mode / autonomy_status use the enum AUTONOMY_STATUS: 0 unknown, 1 manual, 2 autonomous, 3 standby) against
+// the MAV_MODE of the commands and of the heartbeat (0 standby, 1 manual, 2 semi-auto, 3 auto, 4 PLC). Semi-auto is not available at platform level
+// (the TMS refuses it) and PLC has no ROC meaning, so both have no AUTONOMY_STATUS value.
+uint16_t autonomyOfMavMode(int m)
+{
+    switch (m)
+    {
+    case 0: return 3;
+    case 1: return 1;
+    case 3: return 2;
+    default: return 0;
+    }
+}
+
+int mavModeOfAutonomy(int a)
+{
+    switch (a)
+    {
+    case 3: return 0;
+    case 1: return 1;
+    case 2: return 3;
+    default: return -1;
+    }
+}
+
+// "control_mode" / "autonomy_status" of a TMS report: a name (STANDBY, MANUAL, AUTONOMOUS or AUTO, UNKNOWN) or the AUTONOMY_STATUS number; -1 = not a value
+int autonomyOfJson(const json &v)
+{
+    if (v.is_number_integer())
+        return v.get<int>() >= 0 && v.get<int>() <= 3 ? v.get<int>() : -1;
+    if (!v.is_string())
+        return -1;
+    std::string n = v.get<std::string>();
+    for (char &c : n)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (n == "UNKNOWN") return 0;
+    if (n == "MANUAL") return 1;
+    if (n == "AUTONOMOUS" || n == "AUTO") return 2;
+    if (n == "STANDBY") return 3;
+    return -1;
+}
+
 uint16_t commandOfName(const std::string &c)
 {
     if (c == "START") return MAV_CMD_MISSION_START;
@@ -59,10 +101,20 @@ uint16_t commandOfName(const std::string &c)
     return 0;
 }
 
+// The words of CMD_RESULT.result (TMS) against MAV_RESULT. IN_PROGRESS is not final: the command stays open until a final result follows.
+//   ACCEPTED DONE OK COMPLETED            -> ACCEPTED
+//   IN_PROGRESS RECEIVED STARTED          -> IN_PROGRESS (more results follow)
+//   REFUSED REJECTED DENIED               -> DENIED
+//   UNSUPPORTED                           -> UNSUPPORTED
+//   BUSY TEMPORARILY_REJECTED             -> TEMPORARILY_REJECTED
+//   anything else (FAILED, TIMED_OUT, ...) -> FAILED
 uint8_t resultOf(const std::string &r)
 {
-    if (r == "ACCEPTED" || r == "DONE" || r == "OK") return MAV_RESULT_ACCEPTED;
+    if (r == "ACCEPTED" || r == "DONE" || r == "OK" || r == "COMPLETED") return MAV_RESULT_ACCEPTED;
+    if (r == "IN_PROGRESS" || r == "RECEIVED" || r == "STARTED") return MAV_RESULT_IN_PROGRESS;
     if (r == "REFUSED" || r == "REJECTED" || r == "DENIED") return MAV_RESULT_DENIED;
+    if (r == "UNSUPPORTED") return MAV_RESULT_UNSUPPORTED;
+    if (r == "BUSY" || r == "TEMPORARILY_REJECTED") return MAV_RESULT_TEMPORARILY_REJECTED;
     return MAV_RESULT_FAILED;
 }
 
@@ -101,6 +153,8 @@ struct MavlinkGateway::Impl
     uint32_t nextId = 1;
     uint8_t lastRocSys = 255, lastRocComp = 0;
     mavlink_overview_data_t overview{};
+    uint16_t controlMode = 0, autonomyStatus = 0; // AUTONOMY_STATUS of the ROC; control_mode from the TMS report, else from the accepted SET_MODE
+    bool autonomyExplicit = false;               // the TMS gave autonomy_status itself; otherwise it follows control_mode
     mavlink_health_status_data_t health{};
     mavlink_propulsion_status_t propulsion{};
     bool haveOverview = false, haveHealth = false, havePropulsion = false;
@@ -144,6 +198,7 @@ struct MavlinkGateway::Impl
         chanIndex[c] = idx;
         mavlink_reset_channel_status(idx);
         mavlink_status_t *st = mavlink_get_channel_status(idx);
+        st->current_tx_seq = 0; // the status of a channel is static data of the process: every gateway starts its own sequence at 0
         st->signing = &signing;
         st->signing_streams = &streams;
         return idx;
@@ -169,12 +224,12 @@ struct MavlinkGateway::Impl
         return true;
     }
 
-    Bytes ackFrame(Chan c, uint16_t command, uint8_t result, uint8_t targetSys, uint8_t targetComp)
+    Bytes ackFrame(Chan c, uint16_t command, uint8_t result, uint8_t targetSys, uint8_t targetComp, uint8_t progress = 255)
     {
         mavlink_command_ack_t a{};
         a.command = command;
         a.result = result;
-        a.progress = 255;
+        a.progress = progress; // 255: unknown (only an IN_PROGRESS result carries 0 .. 100)
         a.target_system = targetSys;
         a.target_component = targetComp;
         mavlink_message_t m{};
@@ -332,6 +387,9 @@ struct MavlinkGateway::Impl
         return u;
     }
 
+    // class of ABORT, SHUTDOWN and DROP_WEIGHT: P1 as in UMS-SD-003 6.5, P0 when configured (ideal: safety actions, see MavlinkConfig)
+    Prio safetyClass() const { return g.cfg_.safetyCommandClass == "P0" ? Prio::P0 : Prio::P1; }
+
     void onCommandLong(Chan c, const mavlink_message_t &msg, bool authenticated, Rx &rx)
     {
         mavlink_command_long_t cl{};
@@ -359,7 +417,7 @@ struct MavlinkGateway::Impl
                                         Prio::P1, authenticated));
             break;
         case MAV_CMD_MISSION_ABORT:
-            rx.uplink.push_back(command(c, msg, cl.command, {{"cmd", "ABORT"}, {"action", static_cast<int>(cl.param2)}}, Prio::P0, authenticated));
+            rx.uplink.push_back(command(c, msg, cl.command, {{"cmd", "ABORT"}, {"action", static_cast<int>(cl.param2)}}, safetyClass(), authenticated));
             break;
         case MAV_CMD_REQUEST_ACTION:
         {
@@ -382,10 +440,10 @@ struct MavlinkGateway::Impl
             break;
         }
         case MAV_CMD_SHUTDOWN:
-            rx.uplink.push_back(command(c, msg, cl.command, {{"cmd", "SHUTDOWN"}, {"what", static_cast<int>(cl.param2)}}, Prio::P0, authenticated));
+            rx.uplink.push_back(command(c, msg, cl.command, {{"cmd", "SHUTDOWN"}, {"what", static_cast<int>(cl.param2)}}, safetyClass(), authenticated));
             break;
         case MAV_CMD_DROP_WEIGHT:
-            rx.uplink.push_back(command(c, msg, cl.command, {{"cmd", "DROP_WEIGHT"}, {"action", static_cast<int>(cl.param2)}}, Prio::P0, authenticated));
+            rx.uplink.push_back(command(c, msg, cl.command, {{"cmd", "DROP_WEIGHT"}, {"action", static_cast<int>(cl.param2)}}, safetyClass(), authenticated));
             break;
         case MAV_CMD_SET_MESSAGE_INTERVAL:
         {
@@ -467,8 +525,23 @@ struct MavlinkGateway::Impl
     }
 
     // ---- downlink: the reports of the TMS
-    template <class T> static void num(const json &j, const char *key, T &field, double scale = 1.0)
+    // keys the TMS lists in "unknown": the value is not known: NaN for a real number (0 when mavlink.unknown_as_nan is false), 0 for an integer, 0 (UNKNOWN) for a state
+    std::set<std::string> unknownKeys;
+    void collectUnknown(const json &j)
     {
+        unknownKeys.clear();
+        if (j.contains("unknown") && j["unknown"].is_array())
+            for (const json &k : j["unknown"])
+                if (k.is_string())
+                    unknownKeys.insert(k.get<std::string>());
+    }
+    template <class T> void num(const json &j, const char *key, T &field, double scale = 1.0)
+    {
+        if (unknownKeys.count(key))
+        {
+            field = std::is_floating_point<T>::value && g.cfg_.unknownAsNan ? static_cast<T>(std::numeric_limits<double>::quiet_NaN()) : static_cast<T>(0);
+            return;
+        }
         if (j.contains(key) && j[key].is_number())
             field = static_cast<T>(j[key].get<double>() * scale);
     }
@@ -483,6 +556,7 @@ struct MavlinkGateway::Impl
 
     void updateOverview(const json &j)
     {
+        collectUnknown(j);
         mavlink_overview_data_t &o = overview;
         num(j, "lat", o.latitude);
         num(j, "lon", o.longitude);
@@ -526,7 +600,28 @@ struct MavlinkGateway::Impl
         num(j, "battery_health", o.health_status);
         text(j, "mission", o.mission_name);
         text(j, "phase", o.mission_state);
-        o.control_mode = static_cast<uint16_t>(g.mode_);
+        // control mode of the ROC: the TMS states it (it knows the platform operation mode OM-1 .. OM-13); without it the mode of the last accepted SET_MODE
+        if (j.contains("control_mode"))
+        {
+            const int a = unknownKeys.count("control_mode") ? 0 : autonomyOfJson(j["control_mode"]);
+            if (a >= 0)
+            {
+                controlMode = static_cast<uint16_t>(a);
+                if (mavModeOfAutonomy(a) >= 0)
+                    g.mode_ = mavModeOfAutonomy(a);
+            }
+        }
+        if (j.contains("autonomy_status"))
+        {
+            const int a = unknownKeys.count("autonomy_status") ? 0 : autonomyOfJson(j["autonomy_status"]);
+            if (a >= 0)
+            {
+                autonomyStatus = static_cast<uint16_t>(a);
+                autonomyExplicit = true;
+            }
+        }
+        o.control_mode = controlMode;
+        o.autonomy_status = static_cast<uint8_t>(autonomyExplicit ? autonomyStatus : controlMode);
         haveOverview = true;
     }
 
@@ -556,8 +651,11 @@ struct MavlinkGateway::Impl
         }
         if (t == "HEALTH")
         {
+            collectUnknown(j);
             auto h = [&](const char *k, uint8_t &f) {
-                if (j.contains(k))
+                if (unknownKeys.count(k))
+                    f = 0; // UNKNOWN
+                else if (j.contains(k))
                     f = j[k].is_boolean() ? (j[k].get<bool>() ? 1 : 0) : static_cast<uint8_t>(j[k].get<int>());
             };
             h("ins", health.health_ins);
@@ -584,8 +682,11 @@ struct MavlinkGateway::Impl
         }
         if (t == "PROPULSION")
         {
+            collectUnknown(j);
             auto h = [&](const char *k, uint8_t &f) {
-                if (j.contains(k))
+                if (unknownKeys.count(k))
+                    f = 0; // UNKNOWN
+                else if (j.contains(k))
                     f = j[k].is_boolean() ? (j[k].get<bool>() ? 1 : 0) : static_cast<uint8_t>(j[k].get<int>());
             };
             h("thruster1", propulsion.health_Thruster1);
@@ -610,19 +711,45 @@ struct MavlinkGateway::Impl
         if (t == "CMD_RESULT")
         {
             d.mapped = true;
-            const uint8_t result = resultOf(j.value("result", std::string()));
+            const std::string word = j.value("result", std::string());
+            const uint8_t result = resultOf(word);
             const uint32_t id = j.contains("msg") && j["msg"].is_number() ? j["msg"].get<uint32_t>() : 0;
+            const std::string detail = j.value("detail", std::string());
             auto it = pending.find(id);
             if (it != pending.end())
             {
-                const Pending p = it->second;
+                Pending &p = it->second;
+                if (result == MAV_RESULT_IN_PROGRESS)
+                {
+                    // not final: the command stays open and its time-out starts again; progress 0 .. 100 is optional
+                    uint8_t progress = 255;
+                    if (j.contains("progress") && j["progress"].is_number())
+                        progress = static_cast<uint8_t>(std::max(0.0, std::min(100.0, j["progress"].get<double>())));
+                    p.sentMs = g.nowMs_;
+                    d.frames.push_back(ackFrame(c, p.command, result, p.sys, p.comp, progress));
+                    return d;
+                }
+                const Pending done = p;
                 pending.erase(it);
-                if (p.modeRequested >= 0 && result == MAV_RESULT_ACCEPTED)
-                    g.mode_ = p.modeRequested;
-                d.frames.push_back(ackFrame(c, p.command, result, p.sys, p.comp));
+                if (done.modeRequested >= 0 && result == MAV_RESULT_ACCEPTED)
+                {
+                    g.mode_ = done.modeRequested;
+                    controlMode = autonomyOfMavMode(done.modeRequested);
+                    overview.control_mode = controlMode;
+                    if (!autonomyExplicit)
+                        overview.autonomy_status = static_cast<uint8_t>(controlMode);
+                }
+                if (result != MAV_RESULT_ACCEPTED && !detail.empty())
+                    d.note = "command " + j.value("cmd", std::string()) + " (message " + std::to_string(id) + ") " + word + ": " + detail;
+                d.frames.push_back(ackFrame(c, done.command, result, done.sys, done.comp));
+            }
+            else if (id != 0)
+            {
+                // the command is not open: already answered with a final result (a second result is not sent as a second COMMAND_ACK), timed out, or unknown
+                d.note = "CMD_RESULT " + word + " for message " + std::to_string(id) + " ignored: no open command (already answered, timed out or unknown)";
             }
             else if (const uint16_t cmd = commandOfName(j.value("cmd", std::string())))
-                d.frames.push_back(ackFrame(c, cmd, result, lastRocSys, lastRocComp));
+                d.frames.push_back(ackFrame(c, cmd, result, lastRocSys, lastRocComp)); // no msg: answered to the last ROC by the command name
             else
                 d.mapped = false;
             return d;

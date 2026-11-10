@@ -81,6 +81,10 @@ struct MavlinkConfig
     std::string missionDir;                // mission files received by FTP are stored here (empty: not stored)
     size_t maxMissionBytes = 8u * 1024u * 1024u;
     size_t uplinkUnitBytes = 4096;         // UplinkMessage.payload bound of the contract
+    // class of the ROC commands ABORT, SHUTDOWN and DROP_WEIGHT towards the TMS. UMS-SD-003 6.5 lists abort / return commands under P1 (C2),
+    // so the default is P1. WARNING: these are safety actions; ideally they are P0 (never discarded, still allowed in every LoC stage and
+    // under an SES override). Set "P0" here once the SD / SAD are changed (see docs/XL300-CSS-RPT-001, change request CR-CSS-01).
+    std::string safetyCommandClass = "P1";
 };
 
 struct CssConfig
@@ -102,6 +106,9 @@ struct CssConfig
     int sesStaleMs = 2000;         // SES override / state are published at 10 Hz
     int startupGraceMs = 10000;    // before missing sources are faults
     size_t queueCapacityBytes = 262144;
+    // periodic reports of the TMS (payload {"t": <type>}): a newer unit of one of these types replaces an older one of the same type and class that has not
+    // been sent yet (no stale telemetry behind a slow or absent channel). Events, command results and acknowledged units are never replaced.
+    std::vector<std::string> replaceTypes = {"STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE"};
     int reassemblyTimeoutMs = 30000;
     bool p3AnySegment = false;     // true = TMS authorised P3 outside harbour / recovery (SRS-COM-FUN-006)
     Mode initialMode = Mode::Submerged; // mode until a TMS mission context or a PCS recovery status says otherwise (after a start, no state is kept)

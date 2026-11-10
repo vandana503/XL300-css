@@ -495,6 +495,20 @@ int main()
               "harbour on a simulated MAVLink channel for 40 s: signed ROC heartbeats keep the supervision nominal on Wi-Fi");
     }
 
+    // TC-CSS-M-68 mavlink.safety_command_class is P1 (default) or P0
+    {
+        const AppConfig a = loadConfig(CSS_CONFIG_PATH);
+        check(a.core.mav.safetyCommandClass == "P1" && parseConfig("{\"mavlink\": {\"safety_command_class\": \"P0\"}}").core.mav.safetyCommandClass == "P0" &&
+                  refused("{\"mavlink\": {\"safety_command_class\": \"P2\"}}"),
+              "TC-CSS-M-68", "safety_command_class: P1 by default, P0 accepted, anything else refused at load");
+    }
+    // TC-CSS-M-69 replace_types
+    {
+        const AppConfig a = loadConfig(CSS_CONFIG_PATH);
+        const AppConfig b = parseConfig("{\"replace_types\": [\"STATUS\"]}");
+        check(!a.core.replaceTypes.empty() && b.core.replaceTypes.size() == 1 && refused("{\"replace_types\": [\"\"]}") && refused("{\"replace_types\": [1]}"), "TC-CSS-M-69",
+              "replace_types: a list of report types; an empty or non-text entry is refused at load");
+    }
     // TC-CSS-M-62..67 the media / sim / mavlink layout: the shipped file loads, a disabled medium, the switches sim.enabled and mavlink.enabled, the older layout
     {
         const AppConfig shipped = loadConfig(CSS_SHIPPED_PATH);

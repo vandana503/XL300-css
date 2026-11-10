@@ -2,7 +2,7 @@
  "_comment": "css configuration (Communication Subsystem). Every key beginning with _ is a comment and is ignored. XL300_NODE, XL300_NODE_AGENT, XL300_ROLE_SOURCE, CSS_LATCH_FILE, CSS_MISSION_DIR and CSS_MAVLINK_KEY override node, node_agent, role_source, latch_file, mavlink.mission_dir and mavlink.signing_key_hex. See README.md (assumptions AS-CSS-nn) and OPEN_POINTS.md. Sections: media (every communication channel: enabled, protocol, backend), sim (all simulated media), mavlink (all MAVLink media).",
  "_node": "node: instance name of this replica (css_a, css_b or css_c); node_agent / role_source: where the ACTIVE / STANDBY role comes from (node_agent, or fixed_active on a bench). latch_file: non-volatile store of the SES override latch (SRS-COM-SAF-012).",
  "_cycle": "control_period_ms: cycle of the core (one step per cycle). *_stale_ms: a source older than this is stale (mission context and channel metrics are published at 1 Hz, the SES at 10 Hz). startup_grace_ms: missing sources are not faults during this window after start. reassembly_timeout_ms / queue_capacity_bytes: unified packet pipeline.",
- "_options": "p3_any_segment: true lets P3 traffic go outside harbour and recovery (TMS authorisation). ethernet_bypass: true sends the physical Ethernet port in plaintext (controlled interface only, SRS-COM-SEC-003). node_id / roc_id: source and destination of the unified packet. acoustic_address: remote modem address of the acoustic frames.",
+ "_options": "p3_any_segment: true lets P3 traffic go outside harbour and recovery (TMS authorisation). ethernet_bypass: true sends the physical Ethernet port in plaintext (controlled interface only, SRS-COM-SEC-003). node_id / roc_id: source and destination of the unified packet. acoustic_address: remote modem address of the acoustic frames. replace_types: periodic report types of the TMS (payload {\"t\": ...}); a newer unit of one of these types replaces an older one of the same type and class that has not been sent yet, so no stale telemetry waits behind a slow or absent channel. Events, command results and acknowledged units are never replaced.",
  "config_version": "0.1.0",
  "node": "css_a",
  "node_agent": "node_agent_a",
@@ -17,7 +17,8 @@
  "reassembly_timeout_ms": 30000,
  "queue_capacity_bytes": 262144,
  "p3_any_segment": false,
- "initial_mode": "submerged",
+ "replace_types": ["STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE"],
+ "initial_mode": "harbour",
  "ethernet_bypass": false,
  "node_id": 1,
  "roc_id": 100,
@@ -174,7 +175,7 @@
   }
  },
  "mavlink": {
-  "_comment": "MAVLink ROC link (SRS-COM-IF-010). enabled: false turns every MAVLink media off (no socket, no MAVLink traffic). Each MAVLink media with backend mavlink needs an entry in links. system_id / component_id: the vehicle; roc_system_id: 0 accepts any sender. vehicle_type 12 = submarine. heartbeat_period_s: link heartbeat; link_timeout_s: no ROC heartbeat for this long is a failed exchange; command_timeout_s: no TMS answer to a ROC command gives COMMAND_ACK FAILED. authentication: signing (MAVLink 2 signature with the shared key, default), trusted (unsigned frames accepted on a controlled cable) or none (never authenticated, the TMS ignores the commands). signing_key_hex: 64 hex characters, normally empty here and given in CSS_MAVLINK_KEY. unknown_as_nan: telemetry without a value is NaN (false: 0). mission_dir: mission files received by FTP. uplink_unit_bytes: largest command / mission unit for the TMS (contract bound 4096).",
+  "_comment": "MAVLink ROC link (SRS-COM-IF-010). enabled: false turns every MAVLink media off (no socket, no MAVLink traffic). Each MAVLink media with backend mavlink needs an entry in links. system_id / component_id: the vehicle; roc_system_id: 0 accepts any sender. vehicle_type 12 = submarine. heartbeat_period_s: link heartbeat; link_timeout_s: no ROC heartbeat for this long is a failed exchange; command_timeout_s: no TMS answer to a ROC command gives COMMAND_ACK FAILED. authentication: signing (MAVLink 2 signature with the shared key, default), trusted (unsigned frames accepted on a controlled cable) or none (never authenticated, the TMS ignores the commands). signing_key_hex: 64 hex characters, normally empty here and given in CSS_MAVLINK_KEY. unknown_as_nan: telemetry without a value is NaN (false: 0). mission_dir: mission files received by FTP. uplink_unit_bytes: largest command / mission unit for the TMS (contract bound 4096). safety_command_class: class of the ROC commands ABORT, SHUTDOWN and DROP_WEIGHT towards the TMS, P1 (default, as UMS-SD-003 6.5 lists abort / return under P1) or P0. WARNING: these are safety actions and ideally P0 (never discarded, allowed in every LoC stage and under an SES override); change to P0 when the SD / SAD allow it (change request CR-CSS-01).",
   "enabled": true,
   "system_id": 1,
   "component_id": 1,
@@ -190,10 +191,11 @@
   "mission_dir": "/var/lib/xl300/css/missions",
   "max_mission_bytes": 8388608,
   "uplink_unit_bytes": 4096,
+  "safety_command_class": "P1",
   "links": {
    "_comment": "One entry per MAVLink media with backend mavlink. platform: ip:port this node binds (an address of this node, or 0.0.0.0). roc: ip:port of the ROC on that path, or auto with learn_peer. learn_peer: true answers the source of the last datagram received instead of the fixed roc address (keep false with a fixed ROC). A link that cannot bind is logged and retried every 5 s.",
    "WIFI": {
-    "platform": "127.0.0.1:1245",
+    "platform": "0.0.0.0:1245",
     "roc": "127.0.0.1:1234",
     "learn_peer": false
    },

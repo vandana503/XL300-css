@@ -35,6 +35,45 @@ $("se-apply").onclick = () => send({ cmd: "ses", auto: checked("se-auto"), delay
 $("se-assert").onclick = () => send({ cmd: "ses", state: "ASSERTED", cause: $("se-cause").value });
 $("se-release").onclick = () => send({ cmd: "ses", state: "NOT_ASSERTED" });
 $("tm-apply").onclick = () => send({ cmd: "tms", auto: checked("tm-auto"), status_feed: checked("tm-status"), health_feed: checked("tm-health"), refuse: checked("tm-refuse") ? ["ABORT"] : [] });
+// TMS report to the MAVLink gateway: a report of the chosen type and class, once or repeated, optionally with moving values
+const REPORTS = {
+  STATUS: { t: "STATUS", control_mode: "STANDBY", time_us: 0, unknown: [], mission: "BENCH", phase: "TRANSIT", wp: 2, total_wp: 6, lat: 13.2, lon: 74.8, depth: 12.5, altitude: 8.0, speed: 1.5, heading: 90, roll: 0.5, pitch: -1.0,
+    sog: 1.5, cog: 90, soc: 80, battery_voltage_v: 52.4, battery_current_a: 12.5, battery_temp_c: 24, water_temp: 27.5, progress_pct: 33, runtime_s: 1200, nav: "NORMAL" },
+  ENERGY: { t: "ENERGY", time_us: 0, soc: 80, soh: 97, battery_voltage_v: 52.4, battery_current_a: 12.5, battery_temp_c: 24, rem_cap_kwh: 8.4, full_cap_kwh: 10.5, charging: 1 },
+  PHASE: { t: "PHASE", mission: "BENCH", phase: "SURVEY", leg: 2, leg_time_s: 340, progress_pct: 40 },
+  WAYPOINT: { t: "WAYPOINT", wp: 3, total_wp: 6 },
+  HEALTH: { t: "HEALTH", time_us: 0, unknown: [], ins: 1, ctd: 1, svp: 1, current_meter: 1, oas: 1, fls: 0, masss: 1, cameras: 1, eoir: 1, esm: 1, tas: 1, fas: 1 },
+  PROPULSION: { t: "PROPULSION", time_us: 0, unknown: [], thruster1: 1, thruster2: 1, fin1: 1, fin2: 1, fin3: 1, fin4: 1, fin5: 1, fin6: 1, propeller: 1 },
+  OTHER: { t: "CONTACT", id: 7, bearing: 45 },
+};
+let repTimer = null, repN = 0;
+const loadTemplate = () => { $("r-json").value = JSON.stringify(REPORTS[$("r-type").value], null, 1); };
+$("r-type").onchange = loadTemplate;
+loadTemplate();
+function sendReport(vary) {
+  let r;
+  try { r = JSON.parse($("r-json").value); } catch (e) { $("r-state").textContent = " JSON error: " + e.message; return false; }
+  if ("time_us" in r) r.time_us = Date.now() * 1000; // the data time: now
+  if (vary) {
+    repN++;
+    if (typeof r.lat === "number") r.lat = +(r.lat + 0.00005 * repN).toFixed(6);
+    if (typeof r.lon === "number") r.lon = +(r.lon + 0.00005 * repN).toFixed(6);
+    if (typeof r.depth === "number") r.depth = +(r.depth + 2 * Math.sin(repN / 5)).toFixed(2);
+    if (typeof r.soc === "number") r.soc = Math.max(0, +(r.soc - 0.02 * repN).toFixed(2));
+    if (typeof r.runtime_s === "number") r.runtime_s += repN;
+  }
+  send({ cmd: "tms", report: r, priority: +$("r-prio").value, ack: checked("r-ack") });
+  $("r-state").textContent = " sent " + r.t + " P" + $("r-prio").value + (repTimer ? " (repeating, " + repN + ")" : "");
+  return true;
+}
+$("r-send").onclick = () => sendReport(false);
+$("r-start").onclick = () => {
+  if (repTimer) clearInterval(repTimer);
+  repN = 0;
+  if (!sendReport(checked("r-move"))) return;
+  repTimer = setInterval(() => sendReport(checked("r-move")), Math.max(200, +$("r-period").value * 1000));
+};
+$("r-stop").onclick = () => { if (repTimer) clearInterval(repTimer); repTimer = null; $("r-state").textContent = " stopped"; };
 $("n-apply").onclick = () => send({ cmd: "nav", lat: +$("n-lat").value, lon: +$("n-lon").value, valid: checked("n-valid") });
 $("t-fast").onclick = () => send({ cmd: "schedule", version: "bench-fast", t_hb_s: 5, t_ack_s: 2, t_fb_s: 4, t_loc_1_s: 20, t_loc_2_s: 60, t_safe_loiter_s: 30, t_emergency_repeat_s: 5, n_retry: 2 });
 $("t-sad").onclick = () => send({ cmd: "schedule", version: "sad-" + Date.now() % 100000 });

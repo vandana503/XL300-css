@@ -94,7 +94,7 @@ for s in a:
     for u in s.get("uplinks", []):
         ups[u["id"]] = u
 cmds = [u.get("cmd") for u in sorted(ups.values(), key=lambda u: u["id"])]
-check("ROC commands reach the TMS topic as authenticated JSON, in order", cmds[:7] == ["SET_MODE", "SEMI_AUTO", "SET_MODE", "START", "MISSION_LOAD", "HOLD", "ABORT"] and all(u["authenticated"] for u in ups.values()), cmds)
+check("ROC commands reach the TMS topic as authenticated JSON, in order (SEMI_AUTO mode refused by the TMS, so no SEMI_AUTO data follows)", cmds[:6] == ["SET_MODE", "SET_MODE", "START", "MISSION_LOAD", "HOLD", "ABORT"] and all(u["authenticated"] for u in ups.values()), cmds)
 mission = [u for u in ups.values() if u.get("cmd") == "MISSION_LOAD"]
 check("mission file upload by FTP: MISSION_LOAD with the planner mission to the TMS, file stored", mission and '"id":"demo2"' in mission[0]["text"].replace(" ", "") and os.path.exists(out + "/missions/demo2.json"), mission[0]["text"][:100] if mission else None)
 acks = [(m["command"], m["result"]) for m in r1 if m.get("msg") == "COMMAND_ACK"]

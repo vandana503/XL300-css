@@ -52,6 +52,7 @@ class CssCore
     TestCipher ownCipher_;
     Cipher &cipher_;
     Pipeline pipe_;
+    uint64_t replacedReports_ = 0;
     std::unique_ptr<MavlinkGateway> gw_; // the ROC link protocol of the Mavlink channels
     bool isMav(Chan c) const { return gw_ && cfg_.link[static_cast<size_t>(c)] == Link::Mavlink; }
 

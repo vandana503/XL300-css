@@ -177,13 +177,39 @@ bool Pipeline::submit(uint32_t messageId, int priority, bool ackRequired, const 
         return false;
     }
     // P0 is never discarded: admitted above the capacity if need be
-    q_[priority].push_back({messageId, prio, ackRequired, payload, 0});
+    q_[priority].push_back({messageId, prio, ackRequired, payload, 0, std::string()});
     return true;
+}
+
+std::vector<uint32_t> Pipeline::dropByKey(const std::string &key, Prio p)
+{
+    std::vector<uint32_t> dropped;
+    auto &q = q_[static_cast<int>(p)];
+    for (auto it = q.begin(); it != q.end();)
+    {
+        if (!key.empty() && it->key == key && it->offset == 0)
+        {
+            dropped.push_back(it->messageId);
+            it = q.erase(it);
+            ++replaced_;
+        }
+        else
+            ++it;
+    }
+    return dropped;
+}
+
+void Pipeline::setKey(uint32_t messageId, const std::string &key)
+{
+    for (auto &q : q_)
+        for (Unit &u : q)
+            if (u.messageId == messageId)
+                u.key = key;
 }
 
 void Pipeline::resubmit(uint32_t messageId, Prio p, bool ackRequired, const Bytes &payload)
 {
-    q_[static_cast<int>(p)].push_front({messageId, p, ackRequired, payload, 0}); // a retry goes first in its class
+    q_[static_cast<int>(p)].push_front({messageId, p, ackRequired, payload, 0, std::string()}); // a retry goes first in its class
 }
 
 void Pipeline::dropMessage(uint32_t messageId)
