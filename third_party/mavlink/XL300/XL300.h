@@ -10,7 +10,7 @@
     #error Wrong include order: MAVLINK_XL300.H MUST NOT BE DIRECTLY USED. Include mavlink.h from the same directory instead or set ALL AND EVERY defines from MAVLINK.H manually accordingly, including the #define MAVLINK_H call.
 #endif
 
-#define MAVLINK_XL300_XML_HASH 2482690344526426363
+#define MAVLINK_XL300_XML_HASH -3515200721852993374
 
 #ifdef __cplusplus
 extern "C" {

@@ -1,6 +1,8 @@
 #pragma once
 // MESSAGE SCALED_IMU PACKING
 
+#include <stdint.h>
+
 #define MAVLINK_MSG_ID_SCALED_IMU 50026
 
 
@@ -132,7 +134,7 @@ typedef struct __mavlink_scaled_imu_t {
  * @param gps_fix  gps fixed, 0: no fix. 1: gsp fix.
  * @return length of the message in bytes (excluding serial stream start sign)
  */
-static inline uint16_t mavlink_msg_scaled_imu_pack(uint8_t system_id, uint8_t component_id, mavlink_message_t* msg,
+static inline uint16_t mavlink_msg_scaled_imu_pack(uint32_t system_id, uint8_t component_id, mavlink_message_t* msg,
                                uint32_t time_boot_ms, uint8_t imu_type, uint16_t system_status, uint16_t filter_status, double latitude, double longitude, double height, float velocity_north, float velocity_east, float velocity_down, float xacc, float yacc, float zacc, float roll, float pitch, float yaw, float xang, float yang, float zang, float lat_dev, float lng_dev, float height_dev, int16_t gps_fix)
 {
 #if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
@@ -196,6 +198,105 @@ static inline uint16_t mavlink_msg_scaled_imu_pack(uint8_t system_id, uint8_t co
 }
 
 /**
+ * @brief Pack a scaled_imu message
+ * @param system_id ID of this system
+ * @param component_id ID of this component (e.g. 200 for IMU)
+ * @param status MAVLink status structure
+ * @param msg The MAVLink message to compress the data into
+ *
+ * @param time_boot_ms [ms] Timestamp (time since system boot).
+ * @param imu_type  IMU type used in vehicle
+ * @param system_status  bitwise flags
+ * @param filter_status  bitwise flags
+ * @param latitude [degE7] Latitude.
+ * @param longitude [degE7] Longitude.
+ * @param height [m] Height.
+ * @param velocity_north [m/s] velocity north
+ * @param velocity_east [m/s] velocity east
+ * @param velocity_down [m/s] velocity down
+ * @param xacc [m/s/s] body acceleration around X axis
+ * @param yacc [m/s/s] body acceleration around Y axis
+ * @param zacc [m/s/s] body acceleration around Z axis
+ * @param roll [rad] Roll angle.
+ * @param pitch [rad] Pitch angle.
+ * @param yaw [rad] Yaw angle.
+ * @param xang [rad/s] Angular velocity around X axis
+ * @param yang [rad/s] Angular velocity around Y axis
+ * @param zang [rad/s] Angular velocity around Z axis
+ * @param lat_dev [m] latitude standard deviation
+ * @param lng_dev [m] longitude standard deviation
+ * @param height_dev [m] height standard deviation
+ * @param gps_fix  gps fixed, 0: no fix. 1: gsp fix.
+ * @return length of the message in bytes (excluding serial stream start sign)
+ */
+static inline uint16_t mavlink_msg_scaled_imu_pack_status(uint32_t system_id, uint8_t component_id, mavlink_status_t *_status, mavlink_message_t* msg,
+                               uint32_t time_boot_ms, uint8_t imu_type, uint16_t system_status, uint16_t filter_status, double latitude, double longitude, double height, float velocity_north, float velocity_east, float velocity_down, float xacc, float yacc, float zacc, float roll, float pitch, float yaw, float xang, float yang, float zang, float lat_dev, float lng_dev, float height_dev, int16_t gps_fix)
+{
+#if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
+    char buf[MAVLINK_MSG_ID_SCALED_IMU_LEN];
+    _mav_put_double(buf, 0, latitude);
+    _mav_put_double(buf, 8, longitude);
+    _mav_put_double(buf, 16, height);
+    _mav_put_uint32_t(buf, 24, time_boot_ms);
+    _mav_put_float(buf, 28, velocity_north);
+    _mav_put_float(buf, 32, velocity_east);
+    _mav_put_float(buf, 36, velocity_down);
+    _mav_put_float(buf, 40, xacc);
+    _mav_put_float(buf, 44, yacc);
+    _mav_put_float(buf, 48, zacc);
+    _mav_put_float(buf, 52, roll);
+    _mav_put_float(buf, 56, pitch);
+    _mav_put_float(buf, 60, yaw);
+    _mav_put_float(buf, 64, xang);
+    _mav_put_float(buf, 68, yang);
+    _mav_put_float(buf, 72, zang);
+    _mav_put_float(buf, 76, lat_dev);
+    _mav_put_float(buf, 80, lng_dev);
+    _mav_put_float(buf, 84, height_dev);
+    _mav_put_uint16_t(buf, 88, system_status);
+    _mav_put_uint16_t(buf, 90, filter_status);
+    _mav_put_int16_t(buf, 92, gps_fix);
+    _mav_put_uint8_t(buf, 94, imu_type);
+
+        memcpy(_MAV_PAYLOAD_NON_CONST(msg), buf, MAVLINK_MSG_ID_SCALED_IMU_LEN);
+#else
+    mavlink_scaled_imu_t packet;
+    packet.latitude = latitude;
+    packet.longitude = longitude;
+    packet.height = height;
+    packet.time_boot_ms = time_boot_ms;
+    packet.velocity_north = velocity_north;
+    packet.velocity_east = velocity_east;
+    packet.velocity_down = velocity_down;
+    packet.xacc = xacc;
+    packet.yacc = yacc;
+    packet.zacc = zacc;
+    packet.roll = roll;
+    packet.pitch = pitch;
+    packet.yaw = yaw;
+    packet.xang = xang;
+    packet.yang = yang;
+    packet.zang = zang;
+    packet.lat_dev = lat_dev;
+    packet.lng_dev = lng_dev;
+    packet.height_dev = height_dev;
+    packet.system_status = system_status;
+    packet.filter_status = filter_status;
+    packet.gps_fix = gps_fix;
+    packet.imu_type = imu_type;
+
+        memcpy(_MAV_PAYLOAD_NON_CONST(msg), &packet, MAVLINK_MSG_ID_SCALED_IMU_LEN);
+#endif
+
+    msg->msgid = MAVLINK_MSG_ID_SCALED_IMU;
+#if MAVLINK_CRC_EXTRA
+    return mavlink_finalize_message_buffer(msg, system_id, component_id, _status, MAVLINK_MSG_ID_SCALED_IMU_MIN_LEN, MAVLINK_MSG_ID_SCALED_IMU_LEN, MAVLINK_MSG_ID_SCALED_IMU_CRC);
+#else
+    return mavlink_finalize_message_buffer(msg, system_id, component_id, _status, MAVLINK_MSG_ID_SCALED_IMU_MIN_LEN, MAVLINK_MSG_ID_SCALED_IMU_LEN, 0);
+#endif
+}
+
+/**
  * @brief Pack a scaled_imu message on a channel
  * @param system_id ID of this system
  * @param component_id ID of this component (e.g. 200 for IMU)
@@ -226,7 +327,7 @@ static inline uint16_t mavlink_msg_scaled_imu_pack(uint8_t system_id, uint8_t co
  * @param gps_fix  gps fixed, 0: no fix. 1: gsp fix.
  * @return length of the message in bytes (excluding serial stream start sign)
  */
-static inline uint16_t mavlink_msg_scaled_imu_pack_chan(uint8_t system_id, uint8_t component_id, uint8_t chan,
+static inline uint16_t mavlink_msg_scaled_imu_pack_chan(uint32_t system_id, uint8_t component_id, uint8_t chan,
                                mavlink_message_t* msg,
                                    uint32_t time_boot_ms,uint8_t imu_type,uint16_t system_status,uint16_t filter_status,double latitude,double longitude,double height,float velocity_north,float velocity_east,float velocity_down,float xacc,float yacc,float zacc,float roll,float pitch,float yaw,float xang,float yang,float zang,float lat_dev,float lng_dev,float height_dev,int16_t gps_fix)
 {
@@ -298,7 +399,7 @@ static inline uint16_t mavlink_msg_scaled_imu_pack_chan(uint8_t system_id, uint8
  * @param msg The MAVLink message to compress the data into
  * @param scaled_imu C-struct to read the message contents from
  */
-static inline uint16_t mavlink_msg_scaled_imu_encode(uint8_t system_id, uint8_t component_id, mavlink_message_t* msg, const mavlink_scaled_imu_t* scaled_imu)
+static inline uint16_t mavlink_msg_scaled_imu_encode(uint32_t system_id, uint8_t component_id, mavlink_message_t* msg, const mavlink_scaled_imu_t* scaled_imu)
 {
     return mavlink_msg_scaled_imu_pack(system_id, component_id, msg, scaled_imu->time_boot_ms, scaled_imu->imu_type, scaled_imu->system_status, scaled_imu->filter_status, scaled_imu->latitude, scaled_imu->longitude, scaled_imu->height, scaled_imu->velocity_north, scaled_imu->velocity_east, scaled_imu->velocity_down, scaled_imu->xacc, scaled_imu->yacc, scaled_imu->zacc, scaled_imu->roll, scaled_imu->pitch, scaled_imu->yaw, scaled_imu->xang, scaled_imu->yang, scaled_imu->zang, scaled_imu->lat_dev, scaled_imu->lng_dev, scaled_imu->height_dev, scaled_imu->gps_fix);
 }
@@ -312,9 +413,23 @@ static inline uint16_t mavlink_msg_scaled_imu_encode(uint8_t system_id, uint8_t 
  * @param msg The MAVLink message to compress the data into
  * @param scaled_imu C-struct to read the message contents from
  */
-static inline uint16_t mavlink_msg_scaled_imu_encode_chan(uint8_t system_id, uint8_t component_id, uint8_t chan, mavlink_message_t* msg, const mavlink_scaled_imu_t* scaled_imu)
+static inline uint16_t mavlink_msg_scaled_imu_encode_chan(uint32_t system_id, uint8_t component_id, uint8_t chan, mavlink_message_t* msg, const mavlink_scaled_imu_t* scaled_imu)
 {
     return mavlink_msg_scaled_imu_pack_chan(system_id, component_id, chan, msg, scaled_imu->time_boot_ms, scaled_imu->imu_type, scaled_imu->system_status, scaled_imu->filter_status, scaled_imu->latitude, scaled_imu->longitude, scaled_imu->height, scaled_imu->velocity_north, scaled_imu->velocity_east, scaled_imu->velocity_down, scaled_imu->xacc, scaled_imu->yacc, scaled_imu->zacc, scaled_imu->roll, scaled_imu->pitch, scaled_imu->yaw, scaled_imu->xang, scaled_imu->yang, scaled_imu->zang, scaled_imu->lat_dev, scaled_imu->lng_dev, scaled_imu->height_dev, scaled_imu->gps_fix);
+}
+
+/**
+ * @brief Encode a scaled_imu struct with provided status structure
+ *
+ * @param system_id ID of this system
+ * @param component_id ID of this component (e.g. 200 for IMU)
+ * @param status MAVLink status structure
+ * @param msg The MAVLink message to compress the data into
+ * @param scaled_imu C-struct to read the message contents from
+ */
+static inline uint16_t mavlink_msg_scaled_imu_encode_status(uint32_t system_id, uint8_t component_id, mavlink_status_t* _status, mavlink_message_t* msg, const mavlink_scaled_imu_t* scaled_imu)
+{
+    return mavlink_msg_scaled_imu_pack_status(system_id, component_id, _status, msg,  scaled_imu->time_boot_ms, scaled_imu->imu_type, scaled_imu->system_status, scaled_imu->filter_status, scaled_imu->latitude, scaled_imu->longitude, scaled_imu->height, scaled_imu->velocity_north, scaled_imu->velocity_east, scaled_imu->velocity_down, scaled_imu->xacc, scaled_imu->yacc, scaled_imu->zacc, scaled_imu->roll, scaled_imu->pitch, scaled_imu->yaw, scaled_imu->xang, scaled_imu->yang, scaled_imu->zang, scaled_imu->lat_dev, scaled_imu->lng_dev, scaled_imu->height_dev, scaled_imu->gps_fix);
 }
 
 /**
@@ -422,7 +537,7 @@ static inline void mavlink_msg_scaled_imu_send_struct(mavlink_channel_t chan, co
 
 #if MAVLINK_MSG_ID_SCALED_IMU_LEN <= MAVLINK_MAX_PAYLOAD_LEN
 /*
-  This variant of _send() can be used to save stack space by re-using
+  This variant of _send() can be used to save stack space by reusing
   memory from the receive buffer.  The caller provides a
   mavlink_message_t which is the size of a full mavlink message. This
   is usually the receive buffer for the channel, and allows a reply to an
@@ -755,9 +870,10 @@ static inline void mavlink_msg_scaled_imu_decode(const mavlink_message_t* msg, m
     scaled_imu->filter_status = mavlink_msg_scaled_imu_get_filter_status(msg);
     scaled_imu->gps_fix = mavlink_msg_scaled_imu_get_gps_fix(msg);
     scaled_imu->imu_type = mavlink_msg_scaled_imu_get_imu_type(msg);
+
 #else
-        uint8_t len = msg->len < MAVLINK_MSG_ID_SCALED_IMU_LEN? msg->len : MAVLINK_MSG_ID_SCALED_IMU_LEN;
-        memset(scaled_imu, 0, MAVLINK_MSG_ID_SCALED_IMU_LEN);
+    uint8_t len = msg->len < MAVLINK_MSG_ID_SCALED_IMU_LEN ? msg->len : MAVLINK_MSG_ID_SCALED_IMU_LEN;
+    memset(scaled_imu, 0, MAVLINK_MSG_ID_SCALED_IMU_LEN);
     memcpy(scaled_imu, _MAV_PAYLOAD(msg), len);
 #endif
 }
