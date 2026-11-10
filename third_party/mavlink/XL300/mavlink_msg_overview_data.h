@@ -1,6 +1,8 @@
 #pragma once
 // MESSAGE OVERVIEW_DATA PACKING
 
+#include <stdint.h>
+
 #define MAVLINK_MSG_ID_OVERVIEW_DATA 50151
 
 
@@ -217,7 +219,7 @@ typedef struct __mavlink_overview_data_t {
  * @param current_direction [deg] Water current direction
  * @return length of the message in bytes (excluding serial stream start sign)
  */
-static inline uint16_t mavlink_msg_overview_data_pack(uint8_t system_id, uint8_t component_id, mavlink_message_t* msg,
+static inline uint16_t mavlink_msg_overview_data_pack(uint32_t system_id, uint8_t component_id, mavlink_message_t* msg,
                                uint16_t control_mode, double latitude, double longitude, float depth, float altitude, float speed, float roll_angle, float pitch_angle, float yaw_angle, float sog, float cog, float vel_e, float vel_n, const char *mission_name, const char *mission_state, uint8_t autonomy_status, uint32_t runtime_sec, uint16_t current_waypoint, uint16_t total_waypoints, uint16_t completed_waypoints, uint16_t current_leg, uint16_t leg_time_sec, float safety_radius_m, uint16_t endurance_total_min, uint16_t endurance_elapsed_min, uint8_t mission_progress_pct, float dist_covered, float dist_travelled, float battery_voltage, uint16_t battery_current, uint16_t battery_rem_capacity, uint8_t battery_charge, uint8_t battery_soh, float battery_temp_c, float rem_cap_kwh, float full_cap_kwh, uint8_t charging_state, uint8_t health_status, float water_temp, float salinity, float sound_velocity, float water_density, float current_speed, float current_direction)
 {
 #if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
@@ -321,6 +323,166 @@ static inline uint16_t mavlink_msg_overview_data_pack(uint8_t system_id, uint8_t
 }
 
 /**
+ * @brief Pack a overview_data message
+ * @param system_id ID of this system
+ * @param component_id ID of this component (e.g. 200 for IMU)
+ * @param status MAVLink status structure
+ * @param msg The MAVLink message to compress the data into
+ *
+ * @param control_mode  Guidance / control state
+ * @param latitude [deg] Vehicle latitude
+ * @param longitude [deg] Vehicle longitude
+ * @param depth [m] Depth (diving / Dak)
+ * @param altitude [m] Altitude above seabed (Dbk)
+ * @param speed [m/s] Vehicle speed
+ * @param roll_angle [deg] Roll
+ * @param pitch_angle [deg] Pitch
+ * @param yaw_angle [deg] Yaw / heading
+ * @param sog [m/s] Speed over ground
+ * @param cog [deg] Course over ground
+ * @param vel_e [m/s] East velocity
+ * @param vel_n [m/s] North velocity
+ * @param mission_name  Mission name
+ * @param mission_state  Mission phase / state
+ * @param autonomy_status  Autonomy status
+ * @param runtime_sec [s] Mission runtime
+ * @param current_waypoint  Current waypoint index
+ * @param total_waypoints  Total waypoints
+ * @param completed_waypoints  Completed waypoints
+ * @param current_leg  Current leg number
+ * @param leg_time_sec [s] Current leg elapsed time
+ * @param safety_radius_m [m] Safety radius
+ * @param endurance_total_min  Total endurance
+ * @param endurance_elapsed_min  Elapsed endurance
+ * @param mission_progress_pct [%] Mission progress
+ * @param dist_covered [m] Covered distance along plan
+ * @param dist_travelled [m] Total distance travelled
+ * @param battery_voltage [mV] Battery voltage
+ * @param battery_current [cA] Battery current
+ * @param battery_rem_capacity [Ah] Remaining capacity
+ * @param battery_charge [%] SOC
+ * @param battery_soh [%] SOH
+ * @param battery_temp_c [degC] Battery temperature
+ * @param rem_cap_kwh  Remaining energy
+ * @param full_cap_kwh  Full energy capacity
+ * @param charging_state  Charging state
+ * @param health_status  Battery / energy health
+ * @param water_temp [degC] Water temperature
+ * @param salinity [%] Water salinity
+ * @param sound_velocity [m/s] Sound velocity
+ * @param water_density  Water density
+ * @param current_speed [m/s] Water current speed
+ * @param current_direction [deg] Water current direction
+ * @return length of the message in bytes (excluding serial stream start sign)
+ */
+static inline uint16_t mavlink_msg_overview_data_pack_status(uint32_t system_id, uint8_t component_id, mavlink_status_t *_status, mavlink_message_t* msg,
+                               uint16_t control_mode, double latitude, double longitude, float depth, float altitude, float speed, float roll_angle, float pitch_angle, float yaw_angle, float sog, float cog, float vel_e, float vel_n, const char *mission_name, const char *mission_state, uint8_t autonomy_status, uint32_t runtime_sec, uint16_t current_waypoint, uint16_t total_waypoints, uint16_t completed_waypoints, uint16_t current_leg, uint16_t leg_time_sec, float safety_radius_m, uint16_t endurance_total_min, uint16_t endurance_elapsed_min, uint8_t mission_progress_pct, float dist_covered, float dist_travelled, float battery_voltage, uint16_t battery_current, uint16_t battery_rem_capacity, uint8_t battery_charge, uint8_t battery_soh, float battery_temp_c, float rem_cap_kwh, float full_cap_kwh, uint8_t charging_state, uint8_t health_status, float water_temp, float salinity, float sound_velocity, float water_density, float current_speed, float current_direction)
+{
+#if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
+    char buf[MAVLINK_MSG_ID_OVERVIEW_DATA_LEN];
+    _mav_put_double(buf, 0, latitude);
+    _mav_put_double(buf, 8, longitude);
+    _mav_put_float(buf, 16, depth);
+    _mav_put_float(buf, 20, altitude);
+    _mav_put_float(buf, 24, speed);
+    _mav_put_float(buf, 28, roll_angle);
+    _mav_put_float(buf, 32, pitch_angle);
+    _mav_put_float(buf, 36, yaw_angle);
+    _mav_put_float(buf, 40, sog);
+    _mav_put_float(buf, 44, cog);
+    _mav_put_float(buf, 48, vel_e);
+    _mav_put_float(buf, 52, vel_n);
+    _mav_put_uint32_t(buf, 56, runtime_sec);
+    _mav_put_float(buf, 60, safety_radius_m);
+    _mav_put_float(buf, 64, dist_covered);
+    _mav_put_float(buf, 68, dist_travelled);
+    _mav_put_float(buf, 72, battery_voltage);
+    _mav_put_float(buf, 76, battery_temp_c);
+    _mav_put_float(buf, 80, rem_cap_kwh);
+    _mav_put_float(buf, 84, full_cap_kwh);
+    _mav_put_float(buf, 88, water_temp);
+    _mav_put_float(buf, 92, salinity);
+    _mav_put_float(buf, 96, sound_velocity);
+    _mav_put_float(buf, 100, water_density);
+    _mav_put_float(buf, 104, current_speed);
+    _mav_put_float(buf, 108, current_direction);
+    _mav_put_uint16_t(buf, 112, control_mode);
+    _mav_put_uint16_t(buf, 114, current_waypoint);
+    _mav_put_uint16_t(buf, 116, total_waypoints);
+    _mav_put_uint16_t(buf, 118, completed_waypoints);
+    _mav_put_uint16_t(buf, 120, current_leg);
+    _mav_put_uint16_t(buf, 122, leg_time_sec);
+    _mav_put_uint16_t(buf, 124, endurance_total_min);
+    _mav_put_uint16_t(buf, 126, endurance_elapsed_min);
+    _mav_put_uint16_t(buf, 128, battery_current);
+    _mav_put_uint16_t(buf, 130, battery_rem_capacity);
+    _mav_put_uint8_t(buf, 180, autonomy_status);
+    _mav_put_uint8_t(buf, 181, mission_progress_pct);
+    _mav_put_uint8_t(buf, 182, battery_charge);
+    _mav_put_uint8_t(buf, 183, battery_soh);
+    _mav_put_uint8_t(buf, 184, charging_state);
+    _mav_put_uint8_t(buf, 185, health_status);
+    _mav_put_char_array(buf, 132, mission_name, 32);
+    _mav_put_char_array(buf, 164, mission_state, 16);
+        memcpy(_MAV_PAYLOAD_NON_CONST(msg), buf, MAVLINK_MSG_ID_OVERVIEW_DATA_LEN);
+#else
+    mavlink_overview_data_t packet;
+    packet.latitude = latitude;
+    packet.longitude = longitude;
+    packet.depth = depth;
+    packet.altitude = altitude;
+    packet.speed = speed;
+    packet.roll_angle = roll_angle;
+    packet.pitch_angle = pitch_angle;
+    packet.yaw_angle = yaw_angle;
+    packet.sog = sog;
+    packet.cog = cog;
+    packet.vel_e = vel_e;
+    packet.vel_n = vel_n;
+    packet.runtime_sec = runtime_sec;
+    packet.safety_radius_m = safety_radius_m;
+    packet.dist_covered = dist_covered;
+    packet.dist_travelled = dist_travelled;
+    packet.battery_voltage = battery_voltage;
+    packet.battery_temp_c = battery_temp_c;
+    packet.rem_cap_kwh = rem_cap_kwh;
+    packet.full_cap_kwh = full_cap_kwh;
+    packet.water_temp = water_temp;
+    packet.salinity = salinity;
+    packet.sound_velocity = sound_velocity;
+    packet.water_density = water_density;
+    packet.current_speed = current_speed;
+    packet.current_direction = current_direction;
+    packet.control_mode = control_mode;
+    packet.current_waypoint = current_waypoint;
+    packet.total_waypoints = total_waypoints;
+    packet.completed_waypoints = completed_waypoints;
+    packet.current_leg = current_leg;
+    packet.leg_time_sec = leg_time_sec;
+    packet.endurance_total_min = endurance_total_min;
+    packet.endurance_elapsed_min = endurance_elapsed_min;
+    packet.battery_current = battery_current;
+    packet.battery_rem_capacity = battery_rem_capacity;
+    packet.autonomy_status = autonomy_status;
+    packet.mission_progress_pct = mission_progress_pct;
+    packet.battery_charge = battery_charge;
+    packet.battery_soh = battery_soh;
+    packet.charging_state = charging_state;
+    packet.health_status = health_status;
+    mav_array_memcpy(packet.mission_name, mission_name, sizeof(char)*32);
+    mav_array_memcpy(packet.mission_state, mission_state, sizeof(char)*16);
+        memcpy(_MAV_PAYLOAD_NON_CONST(msg), &packet, MAVLINK_MSG_ID_OVERVIEW_DATA_LEN);
+#endif
+
+    msg->msgid = MAVLINK_MSG_ID_OVERVIEW_DATA;
+#if MAVLINK_CRC_EXTRA
+    return mavlink_finalize_message_buffer(msg, system_id, component_id, _status, MAVLINK_MSG_ID_OVERVIEW_DATA_MIN_LEN, MAVLINK_MSG_ID_OVERVIEW_DATA_LEN, MAVLINK_MSG_ID_OVERVIEW_DATA_CRC);
+#else
+    return mavlink_finalize_message_buffer(msg, system_id, component_id, _status, MAVLINK_MSG_ID_OVERVIEW_DATA_MIN_LEN, MAVLINK_MSG_ID_OVERVIEW_DATA_LEN, 0);
+#endif
+}
+
+/**
  * @brief Pack a overview_data message on a channel
  * @param system_id ID of this system
  * @param component_id ID of this component (e.g. 200 for IMU)
@@ -372,7 +534,7 @@ static inline uint16_t mavlink_msg_overview_data_pack(uint8_t system_id, uint8_t
  * @param current_direction [deg] Water current direction
  * @return length of the message in bytes (excluding serial stream start sign)
  */
-static inline uint16_t mavlink_msg_overview_data_pack_chan(uint8_t system_id, uint8_t component_id, uint8_t chan,
+static inline uint16_t mavlink_msg_overview_data_pack_chan(uint32_t system_id, uint8_t component_id, uint8_t chan,
                                mavlink_message_t* msg,
                                    uint16_t control_mode,double latitude,double longitude,float depth,float altitude,float speed,float roll_angle,float pitch_angle,float yaw_angle,float sog,float cog,float vel_e,float vel_n,const char *mission_name,const char *mission_state,uint8_t autonomy_status,uint32_t runtime_sec,uint16_t current_waypoint,uint16_t total_waypoints,uint16_t completed_waypoints,uint16_t current_leg,uint16_t leg_time_sec,float safety_radius_m,uint16_t endurance_total_min,uint16_t endurance_elapsed_min,uint8_t mission_progress_pct,float dist_covered,float dist_travelled,float battery_voltage,uint16_t battery_current,uint16_t battery_rem_capacity,uint8_t battery_charge,uint8_t battery_soh,float battery_temp_c,float rem_cap_kwh,float full_cap_kwh,uint8_t charging_state,uint8_t health_status,float water_temp,float salinity,float sound_velocity,float water_density,float current_speed,float current_direction)
 {
@@ -484,7 +646,7 @@ static inline uint16_t mavlink_msg_overview_data_pack_chan(uint8_t system_id, ui
  * @param msg The MAVLink message to compress the data into
  * @param overview_data C-struct to read the message contents from
  */
-static inline uint16_t mavlink_msg_overview_data_encode(uint8_t system_id, uint8_t component_id, mavlink_message_t* msg, const mavlink_overview_data_t* overview_data)
+static inline uint16_t mavlink_msg_overview_data_encode(uint32_t system_id, uint8_t component_id, mavlink_message_t* msg, const mavlink_overview_data_t* overview_data)
 {
     return mavlink_msg_overview_data_pack(system_id, component_id, msg, overview_data->control_mode, overview_data->latitude, overview_data->longitude, overview_data->depth, overview_data->altitude, overview_data->speed, overview_data->roll_angle, overview_data->pitch_angle, overview_data->yaw_angle, overview_data->sog, overview_data->cog, overview_data->vel_e, overview_data->vel_n, overview_data->mission_name, overview_data->mission_state, overview_data->autonomy_status, overview_data->runtime_sec, overview_data->current_waypoint, overview_data->total_waypoints, overview_data->completed_waypoints, overview_data->current_leg, overview_data->leg_time_sec, overview_data->safety_radius_m, overview_data->endurance_total_min, overview_data->endurance_elapsed_min, overview_data->mission_progress_pct, overview_data->dist_covered, overview_data->dist_travelled, overview_data->battery_voltage, overview_data->battery_current, overview_data->battery_rem_capacity, overview_data->battery_charge, overview_data->battery_soh, overview_data->battery_temp_c, overview_data->rem_cap_kwh, overview_data->full_cap_kwh, overview_data->charging_state, overview_data->health_status, overview_data->water_temp, overview_data->salinity, overview_data->sound_velocity, overview_data->water_density, overview_data->current_speed, overview_data->current_direction);
 }
@@ -498,9 +660,23 @@ static inline uint16_t mavlink_msg_overview_data_encode(uint8_t system_id, uint8
  * @param msg The MAVLink message to compress the data into
  * @param overview_data C-struct to read the message contents from
  */
-static inline uint16_t mavlink_msg_overview_data_encode_chan(uint8_t system_id, uint8_t component_id, uint8_t chan, mavlink_message_t* msg, const mavlink_overview_data_t* overview_data)
+static inline uint16_t mavlink_msg_overview_data_encode_chan(uint32_t system_id, uint8_t component_id, uint8_t chan, mavlink_message_t* msg, const mavlink_overview_data_t* overview_data)
 {
     return mavlink_msg_overview_data_pack_chan(system_id, component_id, chan, msg, overview_data->control_mode, overview_data->latitude, overview_data->longitude, overview_data->depth, overview_data->altitude, overview_data->speed, overview_data->roll_angle, overview_data->pitch_angle, overview_data->yaw_angle, overview_data->sog, overview_data->cog, overview_data->vel_e, overview_data->vel_n, overview_data->mission_name, overview_data->mission_state, overview_data->autonomy_status, overview_data->runtime_sec, overview_data->current_waypoint, overview_data->total_waypoints, overview_data->completed_waypoints, overview_data->current_leg, overview_data->leg_time_sec, overview_data->safety_radius_m, overview_data->endurance_total_min, overview_data->endurance_elapsed_min, overview_data->mission_progress_pct, overview_data->dist_covered, overview_data->dist_travelled, overview_data->battery_voltage, overview_data->battery_current, overview_data->battery_rem_capacity, overview_data->battery_charge, overview_data->battery_soh, overview_data->battery_temp_c, overview_data->rem_cap_kwh, overview_data->full_cap_kwh, overview_data->charging_state, overview_data->health_status, overview_data->water_temp, overview_data->salinity, overview_data->sound_velocity, overview_data->water_density, overview_data->current_speed, overview_data->current_direction);
+}
+
+/**
+ * @brief Encode a overview_data struct with provided status structure
+ *
+ * @param system_id ID of this system
+ * @param component_id ID of this component (e.g. 200 for IMU)
+ * @param status MAVLink status structure
+ * @param msg The MAVLink message to compress the data into
+ * @param overview_data C-struct to read the message contents from
+ */
+static inline uint16_t mavlink_msg_overview_data_encode_status(uint32_t system_id, uint8_t component_id, mavlink_status_t* _status, mavlink_message_t* msg, const mavlink_overview_data_t* overview_data)
+{
+    return mavlink_msg_overview_data_pack_status(system_id, component_id, _status, msg,  overview_data->control_mode, overview_data->latitude, overview_data->longitude, overview_data->depth, overview_data->altitude, overview_data->speed, overview_data->roll_angle, overview_data->pitch_angle, overview_data->yaw_angle, overview_data->sog, overview_data->cog, overview_data->vel_e, overview_data->vel_n, overview_data->mission_name, overview_data->mission_state, overview_data->autonomy_status, overview_data->runtime_sec, overview_data->current_waypoint, overview_data->total_waypoints, overview_data->completed_waypoints, overview_data->current_leg, overview_data->leg_time_sec, overview_data->safety_radius_m, overview_data->endurance_total_min, overview_data->endurance_elapsed_min, overview_data->mission_progress_pct, overview_data->dist_covered, overview_data->dist_travelled, overview_data->battery_voltage, overview_data->battery_current, overview_data->battery_rem_capacity, overview_data->battery_charge, overview_data->battery_soh, overview_data->battery_temp_c, overview_data->rem_cap_kwh, overview_data->full_cap_kwh, overview_data->charging_state, overview_data->health_status, overview_data->water_temp, overview_data->salinity, overview_data->sound_velocity, overview_data->water_density, overview_data->current_speed, overview_data->current_direction);
 }
 
 /**
@@ -669,7 +845,7 @@ static inline void mavlink_msg_overview_data_send_struct(mavlink_channel_t chan,
 
 #if MAVLINK_MSG_ID_OVERVIEW_DATA_LEN <= MAVLINK_MAX_PAYLOAD_LEN
 /*
-  This variant of _send() can be used to save stack space by re-using
+  This variant of _send() can be used to save stack space by reusing
   memory from the receive buffer.  The caller provides a
   mavlink_message_t which is the size of a full mavlink message. This
   is usually the receive buffer for the channel, and allows a reply to an
@@ -1273,9 +1449,10 @@ static inline void mavlink_msg_overview_data_decode(const mavlink_message_t* msg
     overview_data->battery_soh = mavlink_msg_overview_data_get_battery_soh(msg);
     overview_data->charging_state = mavlink_msg_overview_data_get_charging_state(msg);
     overview_data->health_status = mavlink_msg_overview_data_get_health_status(msg);
+
 #else
-        uint8_t len = msg->len < MAVLINK_MSG_ID_OVERVIEW_DATA_LEN? msg->len : MAVLINK_MSG_ID_OVERVIEW_DATA_LEN;
-        memset(overview_data, 0, MAVLINK_MSG_ID_OVERVIEW_DATA_LEN);
+    uint8_t len = msg->len < MAVLINK_MSG_ID_OVERVIEW_DATA_LEN ? msg->len : MAVLINK_MSG_ID_OVERVIEW_DATA_LEN;
+    memset(overview_data, 0, MAVLINK_MSG_ID_OVERVIEW_DATA_LEN);
     memcpy(overview_data, _MAV_PAYLOAD(msg), len);
 #endif
 }

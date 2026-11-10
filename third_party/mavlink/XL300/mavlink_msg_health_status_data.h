@@ -1,6 +1,8 @@
 #pragma once
 // MESSAGE HEALTH_STATUS_DATA PACKING
 
+#include <stdint.h>
+
 #define MAVLINK_MSG_ID_HEALTH_STATUS_DATA 50152
 
 
@@ -88,7 +90,7 @@ typedef struct __mavlink_health_status_data_t {
  * @param health_fas  FAS
  * @return length of the message in bytes (excluding serial stream start sign)
  */
-static inline uint16_t mavlink_msg_health_status_data_pack(uint8_t system_id, uint8_t component_id, mavlink_message_t* msg,
+static inline uint16_t mavlink_msg_health_status_data_pack(uint32_t system_id, uint8_t component_id, mavlink_message_t* msg,
                                uint8_t health_ins, uint8_t health_ctd, uint8_t health_svp, uint8_t health_current_meter, uint8_t health_oas, uint8_t health_fls, uint8_t health_masss, uint8_t health_cameras, uint8_t health_eoir, uint8_t health_esm, uint8_t health_tas, uint8_t health_fas)
 {
 #if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
@@ -130,6 +132,72 @@ static inline uint16_t mavlink_msg_health_status_data_pack(uint8_t system_id, ui
 }
 
 /**
+ * @brief Pack a health_status_data message
+ * @param system_id ID of this system
+ * @param component_id ID of this component (e.g. 200 for IMU)
+ * @param status MAVLink status structure
+ * @param msg The MAVLink message to compress the data into
+ *
+ * @param health_ins  INS
+ * @param health_ctd  CTD
+ * @param health_svp  SVP
+ * @param health_current_meter  Current meter
+ * @param health_oas  OAS
+ * @param health_fls  FLS
+ * @param health_masss  MASSS
+ * @param health_cameras  Cameras
+ * @param health_eoir  EO/IR
+ * @param health_esm  ESM
+ * @param health_tas  TAS
+ * @param health_fas  FAS
+ * @return length of the message in bytes (excluding serial stream start sign)
+ */
+static inline uint16_t mavlink_msg_health_status_data_pack_status(uint32_t system_id, uint8_t component_id, mavlink_status_t *_status, mavlink_message_t* msg,
+                               uint8_t health_ins, uint8_t health_ctd, uint8_t health_svp, uint8_t health_current_meter, uint8_t health_oas, uint8_t health_fls, uint8_t health_masss, uint8_t health_cameras, uint8_t health_eoir, uint8_t health_esm, uint8_t health_tas, uint8_t health_fas)
+{
+#if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
+    char buf[MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN];
+    _mav_put_uint8_t(buf, 0, health_ins);
+    _mav_put_uint8_t(buf, 1, health_ctd);
+    _mav_put_uint8_t(buf, 2, health_svp);
+    _mav_put_uint8_t(buf, 3, health_current_meter);
+    _mav_put_uint8_t(buf, 4, health_oas);
+    _mav_put_uint8_t(buf, 5, health_fls);
+    _mav_put_uint8_t(buf, 6, health_masss);
+    _mav_put_uint8_t(buf, 7, health_cameras);
+    _mav_put_uint8_t(buf, 8, health_eoir);
+    _mav_put_uint8_t(buf, 9, health_esm);
+    _mav_put_uint8_t(buf, 10, health_tas);
+    _mav_put_uint8_t(buf, 11, health_fas);
+
+        memcpy(_MAV_PAYLOAD_NON_CONST(msg), buf, MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN);
+#else
+    mavlink_health_status_data_t packet;
+    packet.health_ins = health_ins;
+    packet.health_ctd = health_ctd;
+    packet.health_svp = health_svp;
+    packet.health_current_meter = health_current_meter;
+    packet.health_oas = health_oas;
+    packet.health_fls = health_fls;
+    packet.health_masss = health_masss;
+    packet.health_cameras = health_cameras;
+    packet.health_eoir = health_eoir;
+    packet.health_esm = health_esm;
+    packet.health_tas = health_tas;
+    packet.health_fas = health_fas;
+
+        memcpy(_MAV_PAYLOAD_NON_CONST(msg), &packet, MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN);
+#endif
+
+    msg->msgid = MAVLINK_MSG_ID_HEALTH_STATUS_DATA;
+#if MAVLINK_CRC_EXTRA
+    return mavlink_finalize_message_buffer(msg, system_id, component_id, _status, MAVLINK_MSG_ID_HEALTH_STATUS_DATA_MIN_LEN, MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN, MAVLINK_MSG_ID_HEALTH_STATUS_DATA_CRC);
+#else
+    return mavlink_finalize_message_buffer(msg, system_id, component_id, _status, MAVLINK_MSG_ID_HEALTH_STATUS_DATA_MIN_LEN, MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN, 0);
+#endif
+}
+
+/**
  * @brief Pack a health_status_data message on a channel
  * @param system_id ID of this system
  * @param component_id ID of this component (e.g. 200 for IMU)
@@ -149,7 +217,7 @@ static inline uint16_t mavlink_msg_health_status_data_pack(uint8_t system_id, ui
  * @param health_fas  FAS
  * @return length of the message in bytes (excluding serial stream start sign)
  */
-static inline uint16_t mavlink_msg_health_status_data_pack_chan(uint8_t system_id, uint8_t component_id, uint8_t chan,
+static inline uint16_t mavlink_msg_health_status_data_pack_chan(uint32_t system_id, uint8_t component_id, uint8_t chan,
                                mavlink_message_t* msg,
                                    uint8_t health_ins,uint8_t health_ctd,uint8_t health_svp,uint8_t health_current_meter,uint8_t health_oas,uint8_t health_fls,uint8_t health_masss,uint8_t health_cameras,uint8_t health_eoir,uint8_t health_esm,uint8_t health_tas,uint8_t health_fas)
 {
@@ -199,7 +267,7 @@ static inline uint16_t mavlink_msg_health_status_data_pack_chan(uint8_t system_i
  * @param msg The MAVLink message to compress the data into
  * @param health_status_data C-struct to read the message contents from
  */
-static inline uint16_t mavlink_msg_health_status_data_encode(uint8_t system_id, uint8_t component_id, mavlink_message_t* msg, const mavlink_health_status_data_t* health_status_data)
+static inline uint16_t mavlink_msg_health_status_data_encode(uint32_t system_id, uint8_t component_id, mavlink_message_t* msg, const mavlink_health_status_data_t* health_status_data)
 {
     return mavlink_msg_health_status_data_pack(system_id, component_id, msg, health_status_data->health_ins, health_status_data->health_ctd, health_status_data->health_svp, health_status_data->health_current_meter, health_status_data->health_oas, health_status_data->health_fls, health_status_data->health_masss, health_status_data->health_cameras, health_status_data->health_eoir, health_status_data->health_esm, health_status_data->health_tas, health_status_data->health_fas);
 }
@@ -213,9 +281,23 @@ static inline uint16_t mavlink_msg_health_status_data_encode(uint8_t system_id, 
  * @param msg The MAVLink message to compress the data into
  * @param health_status_data C-struct to read the message contents from
  */
-static inline uint16_t mavlink_msg_health_status_data_encode_chan(uint8_t system_id, uint8_t component_id, uint8_t chan, mavlink_message_t* msg, const mavlink_health_status_data_t* health_status_data)
+static inline uint16_t mavlink_msg_health_status_data_encode_chan(uint32_t system_id, uint8_t component_id, uint8_t chan, mavlink_message_t* msg, const mavlink_health_status_data_t* health_status_data)
 {
     return mavlink_msg_health_status_data_pack_chan(system_id, component_id, chan, msg, health_status_data->health_ins, health_status_data->health_ctd, health_status_data->health_svp, health_status_data->health_current_meter, health_status_data->health_oas, health_status_data->health_fls, health_status_data->health_masss, health_status_data->health_cameras, health_status_data->health_eoir, health_status_data->health_esm, health_status_data->health_tas, health_status_data->health_fas);
+}
+
+/**
+ * @brief Encode a health_status_data struct with provided status structure
+ *
+ * @param system_id ID of this system
+ * @param component_id ID of this component (e.g. 200 for IMU)
+ * @param status MAVLink status structure
+ * @param msg The MAVLink message to compress the data into
+ * @param health_status_data C-struct to read the message contents from
+ */
+static inline uint16_t mavlink_msg_health_status_data_encode_status(uint32_t system_id, uint8_t component_id, mavlink_status_t* _status, mavlink_message_t* msg, const mavlink_health_status_data_t* health_status_data)
+{
+    return mavlink_msg_health_status_data_pack_status(system_id, component_id, _status, msg,  health_status_data->health_ins, health_status_data->health_ctd, health_status_data->health_svp, health_status_data->health_current_meter, health_status_data->health_oas, health_status_data->health_fls, health_status_data->health_masss, health_status_data->health_cameras, health_status_data->health_eoir, health_status_data->health_esm, health_status_data->health_tas, health_status_data->health_fas);
 }
 
 /**
@@ -290,7 +372,7 @@ static inline void mavlink_msg_health_status_data_send_struct(mavlink_channel_t 
 
 #if MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN <= MAVLINK_MAX_PAYLOAD_LEN
 /*
-  This variant of _send() can be used to save stack space by re-using
+  This variant of _send() can be used to save stack space by reusing
   memory from the receive buffer.  The caller provides a
   mavlink_message_t which is the size of a full mavlink message. This
   is usually the receive buffer for the channel, and allows a reply to an
@@ -480,9 +562,10 @@ static inline void mavlink_msg_health_status_data_decode(const mavlink_message_t
     health_status_data->health_esm = mavlink_msg_health_status_data_get_health_esm(msg);
     health_status_data->health_tas = mavlink_msg_health_status_data_get_health_tas(msg);
     health_status_data->health_fas = mavlink_msg_health_status_data_get_health_fas(msg);
+
 #else
-        uint8_t len = msg->len < MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN? msg->len : MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN;
-        memset(health_status_data, 0, MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN);
+    uint8_t len = msg->len < MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN ? msg->len : MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN;
+    memset(health_status_data, 0, MAVLINK_MSG_ID_HEALTH_STATUS_DATA_LEN);
     memcpy(health_status_data, _MAV_PAYLOAD(msg), len);
 #endif
 }

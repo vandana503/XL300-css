@@ -716,6 +716,50 @@ void dataTests()
         check(r.o.pipeline.rejectedTx == 1 && r.ev("TX_BAD_PRIORITY") == 1 && r.ev("TX_ISSUER_REJECT") == 1, "TC-CSS-C-43",
               "priority outside P0..P3 and data from a party other than the TMS rejected and logged (SRS-COM-FUN-001 / 002)");
     }
+    // TC-CSS-P-21 a newer periodic report replaces an older one that is still queued
+    {
+        CssConfig cfg = testConfig();
+        TestCipher cipher;
+        Pipeline p(cfg, cipher);
+        std::vector<std::string> rec;
+        p.submit(1, 1, false, filler(10), rec);
+        p.setKey(1, "STATUS");
+        p.submit(2, 1, false, filler(10), rec);
+        p.setKey(2, "HEALTH");
+        const std::vector<uint32_t> gone = p.dropByKey("STATUS", Prio::P1);
+        p.submit(3, 1, false, filler(10), rec);
+        p.setKey(3, "STATUS");
+        check(gone.size() == 1 && gone[0] == 1 && p.depth()[1] == 2 && p.replaced() == 1 && p.dropByKey("STATUS", Prio::P2).empty(), "TC-CSS-P-21",
+              "dropByKey removes the queued unit of the same key and class only, the others stay");
+    }
+    // TC-CSS-C-76 reports of the TMS: periodic ones replace queued older ones, events and acknowledged ones never
+    {
+        Rig r;
+        r.segment = 1;
+        for (int i = 0; i < kChanCount; ++i)
+            r.up[i] = false; // nothing can be sent: the units wait
+        r.seconds(1);
+        auto req = [&](uint32_t id, const char *text, bool ack) {
+            TxRequest q;
+            q.messageId = id;
+            q.priority = 1;
+            q.ackRequired = ack;
+            const std::string s(text);
+            q.payload = Bytes(s.begin(), s.end());
+            r.in.requests.push_back(q);
+        };
+        req(100, R"({"t":"STATUS","soc":80})", false);
+        r.tick();
+        req(101, R"({"t":"STATUS","soc":79})", false);
+        req(102, R"({"t":"PHASE","phase":"A"})", false);
+        req(103, R"({"t":"PHASE","phase":"B"})", false);
+        req(104, R"({"t":"STATUS","soc":78})", true);
+        req(105, R"({"t":"STATUS","soc":77})", false);
+        r.tick();
+        const uint32_t queued = r.o.pipeline.depth[1];
+        // STATUS 100 and 101 replaced by 105; the acknowledged STATUS 104 and the two PHASE events stay: 4 units
+        check(queued == 4, "TC-CSS-C-76", "a newer STATUS replaces the queued older ones; PHASE events and an acknowledged STATUS stay queued");
+    }
     // TC-CSS-C-44 allowed window
     {
         Rig r;

@@ -226,6 +226,16 @@ AppConfig fromJson(const json &j)
     c.reassemblyTimeoutMs = j.value("reassembly_timeout_ms", c.reassemblyTimeoutMs);
     c.queueCapacityBytes = j.value("queue_capacity_bytes", c.queueCapacityBytes);
     c.p3AnySegment = j.value("p3_any_segment", c.p3AnySegment);
+    if (j.contains("replace_types"))
+    {
+        c.replaceTypes.clear();
+        for (const json &t : j["replace_types"])
+        {
+            if (!t.is_string() || t.get<std::string>().empty() || t.get<std::string>().size() > 24)
+                throw std::runtime_error("replace_types: a list of report types (text, 1 .. 24 characters)");
+            c.replaceTypes.push_back(t.get<std::string>());
+        }
+    }
     c.initialMode = modeFromName(j.value("initial_mode", std::string("submerged")));
     c.ethernetBypass = j.value("ethernet_bypass", c.ethernetBypass);
     c.nodeId = static_cast<uint8_t>(j.value("node_id", static_cast<int>(c.nodeId)));
@@ -312,6 +322,9 @@ AppConfig fromJson(const json &j)
         mc.missionDir = xl300::common::envOr("CSS_MISSION_DIR", m.value("mission_dir", mc.missionDir));
         mc.maxMissionBytes = m.value("max_mission_bytes", mc.maxMissionBytes);
         mc.uplinkUnitBytes = m.value("uplink_unit_bytes", mc.uplinkUnitBytes);
+        mc.safetyCommandClass = m.value("safety_command_class", mc.safetyCommandClass);
+        if (mc.safetyCommandClass != "P0" && mc.safetyCommandClass != "P1")
+            throw std::runtime_error("mavlink.safety_command_class must be P0 or P1");
         if (m.contains("channels"))
             for (const json &n : m["channels"])
                 c.link[static_cast<size_t>(chanOf(n.get<std::string>()))] = Link::Mavlink;

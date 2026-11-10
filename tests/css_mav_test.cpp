@@ -2,6 +2,7 @@
 // upload by FTP, signing, message intervals) and the core with a MAVLink channel (link heartbeat, supervision on the ROC heartbeat, telemetry
 // on the permit, commands to the TMS, emergency frames). A Roc plays the operator console with the MAVLink library of the dialect.
 // Exit code = number of failed checks.
+#include "mavlink_golden.hpp"
 #include "CssCore.hpp"
 #include "MavlinkGateway.hpp"
 #include "common/mavlink.h"
@@ -149,6 +150,176 @@ mavlink_command_ack_t ackOf(const mavlink_message_t &m)
 
 void gatewayTests()
 {
+    // TC-CSS-V-73 the words of CMD_RESULT, an in-progress result and a late second result
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        gw.setTime(1000, 1000000);
+        auto txt = [](const std::string &t) { return Bytes(t.begin(), t.end()); };
+        auto open = [&](int mode) { return gw.receive(Chan::Wifi, roc.command(MAV_CMD_DO_SET_MODE, mode)).uplink.at(0).messageId; };
+        auto res = [&](uint32_t id, const char *word, const char *extra = "") {
+            const auto d = gw.downlink(Chan::Wifi, txt(std::string(R"({"t":"CMD_RESULT","cmd":"SET_MODE","result":")") + word + R"(","msg":)" + std::to_string(id) + extra + "}"));
+            return d;
+        };
+        auto ackResult = [&](const MavlinkGateway::Down &d) { return d.frames.empty() ? -1 : static_cast<int>(ackOf(roc.parseAll(d.frames).at(0)).result); };
+        const int completed = ackResult(res(open(0), "COMPLETED")), unsupported = ackResult(res(open(0), "UNSUPPORTED")), timedOut = ackResult(res(open(0), "TIMED_OUT")),
+                  busy = ackResult(res(open(0), "BUSY")), received = ackResult(res(open(0), "RECEIVED"));
+        // in progress, then final: two COMMAND_ACK, the second one closes the command; a third result is ignored with a note
+        const uint32_t id = open(3);
+        const auto p1 = res(id, "IN_PROGRESS", R"(,"progress":40)");
+        mavlink_command_ack_t a1{};
+        mavlink_msg_command_ack_decode(&roc.parseAll(p1.frames).at(0), &a1);
+        const auto fin = res(id, "DONE");
+        const auto late = res(id, "DONE");
+        check(completed == MAV_RESULT_ACCEPTED && unsupported == MAV_RESULT_UNSUPPORTED && timedOut == MAV_RESULT_FAILED && busy == MAV_RESULT_TEMPORARILY_REJECTED &&
+                  received == MAV_RESULT_IN_PROGRESS,
+              "TC-CSS-V-73a", "COMPLETED is ACCEPTED, UNSUPPORTED, BUSY map, TIMED_OUT is FAILED, RECEIVED is IN_PROGRESS");
+        check(a1.result == MAV_RESULT_IN_PROGRESS && a1.progress == 40 && ackResult(fin) == MAV_RESULT_ACCEPTED && late.frames.empty() && !late.note.empty() && gw.mode() == MAV_MODE_AUTO,
+              "TC-CSS-V-73b", "IN_PROGRESS keeps the command open (progress 40), the final result closes it and sets the mode, a further result sends no second COMMAND_ACK");
+        // an open command whose time-out restarts with every in-progress result
+        MavlinkConfig z = baseCfg();
+        z.commandTimeoutS = 5;
+        MavlinkGateway g2(z);
+        Roc r2;
+        g2.setTime(1000, 1000000);
+        const uint32_t id2 = g2.receive(Chan::Wifi, r2.command(MAV_CMD_DO_SET_MODE, 3)).uplink.at(0).messageId;
+        g2.setTime(4000, 4000000);
+        g2.downlink(Chan::Wifi, txt(std::string(R"({"t":"CMD_RESULT","cmd":"SET_MODE","result":"IN_PROGRESS","msg":)") + std::to_string(id2) + "}"));
+        g2.setTime(8000, 8000000);
+        const size_t early = g2.tick().size();   // 4 s since the in-progress result: no time-out yet
+        g2.setTime(9500, 9500000);
+        const size_t timedOutAck = g2.tick().size(); // 5.5 s: FAILED
+        check(early == 0 && timedOutAck == 1, "TC-CSS-V-73c", "every IN_PROGRESS result restarts the command time-out; without a final result COMMAND_ACK FAILED follows");
+    }
+    // TC-CSS-V-72 independent check of the wire format: frames made by pymavlink from the ROC XML (tools/mavlink_golden) against the gateway, byte for byte
+    {
+        auto unhex = [](const char *h) {
+            Bytes b;
+            const std::string s(h);
+            for (size_t i = 0; i + 1 < s.size(); i += 2)
+                b.push_back(static_cast<uint8_t>(std::stoi(s.substr(i, 2), nullptr, 16)));
+            return b;
+        };
+        auto hex = [](const Bytes &b) {
+            std::string s;
+            char t[4];
+            for (uint8_t x : b)
+            {
+                std::snprintf(t, sizeof t, "%02x", x);
+                s += t;
+            }
+            return s;
+        };
+        auto txt = [](const std::string &t) { return Bytes(t.begin(), t.end()); };
+        // vehicle to ROC: the gateway builds the same frames as pymavlink, in the same order (sequence 0, 1, 2, 3, 4)
+        MavlinkGateway gw(baseCfg());
+        gw.setTime(1000, 1000000);
+        Roc roc;
+        const Bytes hb = gw.heartbeat(Chan::Wifi, false);
+        auto setMode = gw.receive(Chan::Wifi, unhex(kGoldenRoc_set_mode_auto));
+        const Bytes ov = gw.downlink(Chan::Wifi, txt(R"({"t":"STATUS","control_mode":"AUTONOMOUS","mission":"BENCH","phase":"TRANSIT","wp":2,"total_wp":6,"lat":13.2,"lon":74.8,"depth":12.5,"altitude":8.0,"speed":1.5,"heading":90,"soc":80,"battery_voltage_v":52.4,"battery_current_a":12.5})")).frames.at(0);
+        const Bytes he = gw.downlink(Chan::Wifi, txt(R"({"t":"HEALTH","ins":1,"ctd":1,"svp":2,"fls":3})")).frames.at(0);
+        const Bytes pr = gw.downlink(Chan::Wifi, txt(R"({"t":"PROPULSION","thruster1":1,"thruster2":1,"fin1":1,"propeller":1})")).frames.at(0);
+        const Bytes ak = gw.downlink(Chan::Wifi, txt(std::string(R"({"t":"CMD_RESULT","cmd":"SET_MODE","result":"ACCEPTED","msg":)") + std::to_string(setMode.uplink.at(0).messageId) + "}")).frames.at(0);
+        const Bytes g_hb = unhex(kGoldenVehicle_heartbeat), g_ov = unhex(kGoldenVehicle_overview), g_he = unhex(kGoldenVehicle_health), g_pr = unhex(kGoldenVehicle_propulsion),
+                    g_ak = unhex(kGoldenVehicle_ack);
+        check(hb == g_hb, "TC-CSS-V-72a", "HEARTBEAT is byte for byte the frame of pymavlink", hb == g_hb ? "" : "gateway " + hex(hb) + " pymavlink " + hex(g_hb));
+        check(ov == g_ov, "TC-CSS-V-72b", "OVERVIEW_DATA (field order, sizes, NaN, trailing zero bytes cut) is byte for byte the frame of pymavlink",
+              ov == g_ov ? "" : "gateway " + hex(ov) + " pymavlink " + hex(g_ov));
+        check(he == g_he && pr == g_pr && ak == g_ak, "TC-CSS-V-72c", "HEALTH_STATUS_DATA, PROPULSION_STATUS and COMMAND_ACK are byte for byte the frames of pymavlink",
+              he == g_he ? (pr == g_pr ? "ack " + hex(ak) + " / " + hex(g_ak) : "propulsion " + hex(pr) + " / " + hex(g_pr)) : "health " + hex(he) + " / " + hex(g_he));
+        // ROC to vehicle: frames made by pymavlink are understood
+        MavlinkGateway gv(baseCfg());
+        gv.setTime(5000, 5000000);
+        auto up = [&](const char *h) { return gv.receive(Chan::Wifi, unhex(h)); };
+        auto j0 = [&](const MavlinkGateway::Rx &rx) { return rx.uplink.empty() ? json() : json::parse(rx.uplink[0].text); };
+        const auto rh = up(kGoldenRoc_heartbeat);
+        const json jm = j0(up(kGoldenRoc_set_mode_auto)), js = j0(up(kGoldenRoc_mission_start)), ja = j0(up(kGoldenRoc_abort_emergency)), jg = j0(up(kGoldenRoc_goto)),
+                   jd = j0(up(kGoldenRoc_drop_weight));
+        const auto ri = up(kGoldenRoc_set_interval);
+        check(rh.rocHeartbeats == 1 && jm["cmd"] == "SET_MODE" && jm["mode_id"] == 3 && js["cmd"] == "START" && js["first_item"] == 1 && js["last_item"] == 5 && js["on_end"] == 1 &&
+                  ja["cmd"] == "ABORT" && ja["action"] == 2 && jd["cmd"] == "DROP_WEIGHT" && jd["action"] == 1 && ri.replies.size() == 1,
+              "TC-CSS-V-72d", "heartbeat, SET_MODE, MISSION_START, MISSION_ABORT, DROP_WEIGHT and SET_MESSAGE_INTERVAL made by pymavlink are decoded with the right parameters");
+        check(jg["cmd"] == "GOTO" && jg["radius_m"] == 10 && jg["speed_mps"] == 1.5 && std::fabs(jg["lat"].get<double>() - 13.5) < 1e-4 && std::fabs(jg["lon"].get<double>() - 80.25) < 1e-4 &&
+                  jg["alt_m"] == 20,
+              "TC-CSS-V-72e", "REQUEST_ACTION go to waypoint made by pymavlink: radius, speed (cm/s), position and altitude in the right parameters");
+        // SEMI_AUTO_DATA only after the TMS accepted the mode SEMI_AUTO
+        const auto sm = up(kGoldenRoc_set_mode_semi);
+        gv.downlink(Chan::Wifi, txt(std::string(R"({"t":"CMD_RESULT","cmd":"SET_MODE","result":"ACCEPTED","msg":)") + std::to_string(sm.uplink.at(0).messageId) + "}"));
+        const json jsa = j0(up(kGoldenRoc_semi_auto));
+        check(jsa["cmd"] == "SEMI_AUTO" && jsa["heading_deg"] == 45 && jsa["depth_m"] == 20 && jsa["speed_mps"] == 1.5 && jsa["time_s"] == 60, "TC-CSS-V-72f",
+              "SEMI_AUTO_DATA made by pymavlink: heading, depth, speed and time in the right fields");
+    }
+    // TC-CSS-V-71 control mode of the ROC: the TMS states it (AUTONOMY_STATUS), else the accepted SET_MODE gives it; SEMI_AUTO has no value
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        gw.setTime(1000, 1000000);
+        auto txt = [](const char *t) { const std::string z(t); return Bytes(z.begin(), z.end()); };
+        auto ov = [&](const MavlinkGateway::Down &d) {
+            mavlink_overview_data_t o{};
+            auto m = roc.parseAll(d.frames);
+            mavlink_msg_overview_data_decode(&m.at(0), &o);
+            return o;
+        };
+        auto a = ov(gw.downlink(Chan::Wifi, txt(R"({"t":"STATUS","control_mode":"AUTONOMOUS"})")));
+        const int modeAuto = gw.mode();
+        auto b = ov(gw.downlink(Chan::Wifi, txt(R"({"t":"STATUS","control_mode":"STANDBY"})")));
+        const int modeStandby = gw.mode();
+        auto c = ov(gw.downlink(Chan::Wifi, txt(R"({"t":"STATUS","control_mode":1,"autonomy_status":"AUTONOMOUS"})")));
+        auto d = ov(gw.downlink(Chan::Wifi, txt(R"({"t":"STATUS","control_mode":"MANUAL","unknown":["control_mode"]})")));
+        check(a.control_mode == 2 && a.autonomy_status == 2 && modeAuto == MAV_MODE_AUTO && b.control_mode == 3 && b.autonomy_status == 3 && modeStandby == MAV_MODE_STANDBY &&
+                  c.control_mode == 1 && c.autonomy_status == 2 && d.control_mode == 0,
+              "TC-CSS-V-71", "control_mode from the TMS report: AUTONOMOUS 2, STANDBY 3, MANUAL 1 (AUTONOMY_STATUS), autonomy_status own value, listed unknown gives 0");
+        // without a state from the TMS, the accepted SET_MODE: MAV_MODE auto becomes AUTONOMOUS, semi-auto has no AUTONOMY_STATUS
+        MavlinkGateway g2(baseCfg());
+        Roc roc2;
+        g2.setTime(2000, 2000000);
+        auto rx = g2.receive(Chan::Wifi, roc2.command(MAV_CMD_DO_SET_MODE, 3));
+        const uint32_t id = rx.uplink.at(0).messageId;
+        g2.downlink(Chan::Wifi, txt((std::string(R"({"t":"CMD_RESULT","cmd":"SET_MODE","result":"ACCEPTED","msg":)") + std::to_string(id) + "}").c_str()));
+        auto e = g2.downlink(Chan::Wifi, txt(R"({"t":"STATUS","soc":50})"));
+        mavlink_overview_data_t oe{};
+        auto me = roc2.parseAll(e.frames);
+        mavlink_msg_overview_data_decode(&me.at(0), &oe);
+        rx = g2.receive(Chan::Wifi, roc2.command(MAV_CMD_DO_SET_MODE, 2));
+        g2.downlink(Chan::Wifi, txt((std::string(R"({"t":"CMD_RESULT","cmd":"SET_MODE","result":"REFUSED","msg":)") + std::to_string(rx.uplink.at(0).messageId) + "}").c_str()));
+        check(oe.control_mode == 2 && g2.mode() == MAV_MODE_AUTO && json::parse(rx.uplink.at(0).text)["mode"] == "SEMI_AUTO", "TC-CSS-V-71b",
+              "an accepted SET_MODE auto reports AUTONOMOUS; SEMI_AUTO is forwarded to the TMS, which refuses it, and the mode stays");
+    }
+    // TC-CSS-V-70 "unknown": a value the TMS lists as unknown is NaN / UNKNOWN on the ROC side, not the old value
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        auto txt = [](const char *t) { const std::string z(t); return Bytes(z.begin(), z.end()); };
+        gw.setTime(1000, 1000000);
+        auto d1 = gw.downlink(Chan::Wifi, txt(R"({"t":"STATUS","lat":13.2,"lon":74.8,"depth":12.5,"soc":80})"));
+        gw.setTime(3000, 3000000);
+        auto d2 = gw.downlink(Chan::Wifi, txt(R"({"t":"STATUS","lat":13.2,"lon":74.8,"depth":12.5,"unknown":["soc","water_temp"]})"));
+        mavlink_overview_data_t o1{}, o2{};
+        auto m1 = roc.parseAll(d1.frames), m2 = roc.parseAll(d2.frames);
+        mavlink_msg_overview_data_decode(&m1.at(0), &o1);
+        mavlink_msg_overview_data_decode(&m2.at(0), &o2);
+        auto d3 = gw.downlink(Chan::Wifi, txt(R"({"t":"HEALTH","ins":1,"ctd":1,"unknown":["ctd"]})"));
+        auto m3 = roc.parseAll(d3.frames);
+        mavlink_health_status_data_t h{};
+        mavlink_msg_health_status_data_decode(&m3.at(0), &h);
+        check(o1.battery_charge == 80 && o2.battery_charge == 0 && std::isnan(o2.water_temp) && std::fabs(o2.depth - 12.5) < 1e-4 && h.health_ins == 1 && h.health_ctd == 0, "TC-CSS-V-70",
+              "keys listed in \"unknown\" are NaN / 0 / UNKNOWN on the ROC side, the other fields keep their value");
+    }
+    // TC-CSS-V-69 mavlink.safety_command_class: P1 by default (UMS-SD-003 6.5), P0 when configured (the ideal for safety actions)
+    {
+        MavlinkConfig z = baseCfg();
+        z.safetyCommandClass = "P0";
+        MavlinkGateway gw(z);
+        Roc roc;
+        auto a = gw.receive(Chan::Wifi, roc.command(MAV_CMD_MISSION_ABORT, 0, 2));
+        auto b = gw.receive(Chan::Wifi, roc.command(MAV_CMD_SHUTDOWN, 0, 2));
+        auto c = gw.receive(Chan::Wifi, roc.command(MAV_CMD_DROP_WEIGHT, 0, 1));
+        auto d = gw.receive(Chan::Wifi, roc.command(MAV_CMD_REQUEST_ACTION, 0, ACTION_HOVERING_REQ));
+        check(a.uplink.at(0).priority == Prio::P0 && b.uplink.at(0).priority == Prio::P0 && c.uplink.at(0).priority == Prio::P0 && d.uplink.at(0).priority == Prio::P1,
+              "TC-CSS-V-69", "safety_command_class P0: ABORT, SHUTDOWN and DROP_WEIGHT are P0, the other commands stay P1");
+    }
     // TC-CSS-V-01 link heartbeat
     {
         MavlinkGateway gw(baseCfg());
@@ -181,14 +352,14 @@ void gatewayTests()
         check(j["cmd"] == "START" && j["first_item"] == 1 && j["last_item"] == 5 && j["on_end"] == 1, "TC-CSS-V-06", "MISSION_START becomes {cmd START} with the items");
         rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_MISSION_ABORT, 0, 2));
         j = json::parse(rx.uplink.at(0).text);
-        check(j["cmd"] == "ABORT" && j["action"] == 2 && rx.uplink[0].priority == Prio::P0, "TC-CSS-V-07", "MISSION_ABORT becomes {cmd ABORT}, class P0");
+        check(j["cmd"] == "ABORT" && j["action"] == 2 && rx.uplink[0].priority == Prio::P1, "TC-CSS-V-07", "MISSION_ABORT becomes {cmd ABORT}, class P1 (UMS-SD-003 6.5; ideally P0, mavlink.safety_command_class)");
         rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_REQUEST_ACTION, 0, ACTION_HOVERING_REQ));
         check(json::parse(rx.uplink.at(0).text)["cmd"] == "HOLD", "TC-CSS-V-08", "REQUEST_ACTION hovering becomes HOLD");
         rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_REQUEST_ACTION, 0, ACTION_GOTOWP_REQ, 10, 150, 13.5f, 80.25f, 20));
         j = json::parse(rx.uplink.at(0).text);
         check(j["cmd"] == "GOTO" && j["radius_m"] == 10 && j["speed_mps"] == 1.5 && std::fabs(j["lat"].get<double>() - 13.5) < 1e-4, "TC-CSS-V-09", "REQUEST_ACTION go-to-waypoint carries radius, speed [m/s*100] and position");
         rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_DROP_WEIGHT, 0, 1));
-        check(json::parse(rx.uplink.at(0).text)["cmd"] == "DROP_WEIGHT" && rx.uplink[0].priority == Prio::P0, "TC-CSS-V-10", "DROP_WEIGHT and SHUTDOWN are forwarded as P0 commands (the executor decides)");
+        check(json::parse(rx.uplink.at(0).text)["cmd"] == "DROP_WEIGHT" && rx.uplink[0].priority == Prio::P1, "TC-CSS-V-10", "DROP_WEIGHT and SHUTDOWN are forwarded as P1 commands (the executor decides; ideally P0)");
         rx = gw.receive(Chan::Wifi, roc.command(MAV_CMD_SHUTDOWN, 0, 2));
         check(json::parse(rx.uplink.at(0).text)["cmd"] == "SHUTDOWN", "TC-CSS-V-11", "SHUTDOWN forwarded");
         rx = gw.receive(Chan::Wifi, roc.command(9999));
@@ -225,7 +396,9 @@ void gatewayTests()
         check(t.size() == 1 && ackOf(roc.parse(t[0].frame).at(0)).result == MAV_RESULT_FAILED && ackOf(roc.parse(t[0].frame).at(0)).command == MAV_CMD_MISSION_ABORT, "TC-CSS-V-19",
               "a command the TMS never answered is acknowledged FAILED after the time-out");
         d = gw.downlink(Chan::Wifi, adu({{"t", "CMD_RESULT"}, {"cmd", "ABORT"}, {"result", "ACCEPTED"}, {"msg", 9999}}));
-        check(d.mapped && ackOf(roc.parseAll(d.frames).at(0)).command == MAV_CMD_MISSION_ABORT, "TC-CSS-V-20", "a late result without a pending command is still acknowledged by the command name");
+        check(d.mapped && d.frames.empty() && !d.note.empty(), "TC-CSS-V-20", "a late result for a command that is no longer open (already answered or timed out) sends no second COMMAND_ACK and writes a record");
+        d = gw.downlink(Chan::Wifi, adu({{"t", "CMD_RESULT"}, {"cmd", "ABORT"}, {"result", "ACCEPTED"}}));
+        check(d.mapped && ackOf(roc.parseAll(d.frames).at(0)).command == MAV_CMD_MISSION_ABORT, "TC-CSS-V-20b", "a result without msg is acknowledged by the command name (to the last ROC)");
     }
     // TC-CSS-V-21 telemetry
     {

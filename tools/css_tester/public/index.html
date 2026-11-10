@@ -25,8 +25,8 @@
     <h2>TMS mission context <small>xl300/tms/mission_context</small></h2>
     <div class="grid2">
       <label>Segment <select id="m-seg">
-        <option value="1">OM_1 harbour</option><option value="2" selected>OM_2 surface transit</option><option value="3">OM_3 submerged transit</option>
-        <option value="8">OM_8 station keeping</option><option value="9">OM_9 pop-up window</option><option value="10">OM_10 recovery</option><option value="13">OM_13 standby</option></select></label>
+        <option value="1">OM_1 harbour</option><option value="2">OM_2 surface transit</option><option value="3">OM_3 submerged transit</option>
+        <option value="8">OM_8 station keeping</option><option value="9">OM_9 pop-up window</option><option value="10">OM_10 recovery</option><option value="13" selected>OM_13 standby</option></select></label>
       <label>Discretion <select id="m-disc"><option>OPEN</option><option>REDUCED</option><option>COVERT</option></select></label>
     </div>
     <div class="row">
@@ -70,6 +70,29 @@
       <label class="checks"><input type="checkbox" id="tm-health"> HEALTH / PROPULSION reports</label>
       <label class="checks"><input type="checkbox" id="tm-refuse"> refuse ABORT</label>
       <button id="tm-apply">Apply</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>TMS report to the MAVLink gateway <small>one report, any class P0..P3, once or repeated (xl300/tms/comms_request)</small></h2>
+    <div class="row">
+      <label>Type <select id="r-type">
+        <option value="STATUS">STATUS (OVERVIEW_DATA: position, depth, mission, battery)</option>
+        <option value="ENERGY">ENERGY (OVERVIEW_DATA: battery)</option>
+        <option value="PHASE">PHASE (OVERVIEW_DATA: mission phase)</option>
+        <option value="WAYPOINT">WAYPOINT (OVERVIEW_DATA: waypoint)</option>
+        <option value="HEALTH">HEALTH (HEALTH_STATUS_DATA)</option>
+        <option value="PROPULSION">PROPULSION (PROPULSION_STATUS)</option>
+        <option value="OTHER">OTHER (no MAVLink message, shows what is refused)</option>
+      </select></label>
+      <label>Class <select id="r-prio"><option value="0">P0</option><option value="1">P1</option><option value="2" selected>P2</option><option value="3">P3</option></select></label>
+      <label class="checks"><input type="checkbox" id="r-ack"> acknowledged</label>
+    </div>
+    <div class="row"><label style="width:100%">Report (JSON, edit any field) <textarea id="r-json" rows="6" style="width:100%;font-family:monospace"></textarea></label></div>
+    <div class="row">
+      <button id="r-send">Send once</button>
+      <label>every s <input id="r-period" type="number" value="1" min="0.2" step="0.1" style="width:5em"></label>
+      <label class="checks"><input type="checkbox" id="r-move" checked> vary position, depth, state of charge</label>
+      <button id="r-start">Start</button><button id="r-stop">Stop</button><span id="r-state"></span>
     </div>
   </div>
   <div class="card">

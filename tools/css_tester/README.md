@@ -26,7 +26,7 @@ Browser: http://localhost:8098 (`-Port`). Domain 90 by default (bench, never the
 css and the tester must share the simulation file (same container, or the same `CSS_SIM_FILE` / `sim.control_file`).
 
 ## Typical session
-1. Start. Chips: `css publishing`, `stage NOMINAL`, `CM_2_SURFACE_TRANSIT`, `SATCOM`.
+1. Start. Chips: `css publishing`, `stage NOMINAL`, `CM_1_HARBOUR` (the tester starts in OM_13 standby; with the shipped `config/css.json`, Wi-Fi). For the steps 3 and 4 below choose segment OM_2 (surface transit) in the Mission card, or start with `-Segment 2`, so that SATCOM is the channel.
 2. "Bench timers": T_LOC_1 20 s, T_LOC_2 60 s, T_HB 5 s. Send an acknowledged message: QUEUED, AWAITING_ACK, DELIVERED.
 3. Untick "SATCOM up": RF_MESH takes over (events CHANNEL_SWITCH, SATCOM-FAIL).
 4. Untick "ROC answers heartbeats": after 20 s LOC-T1 (TX {P0,P1}), after 60 s LOC-T2 (TX {P0}); the PC model completes the loiter, css enters LOC-T3 and sends
@@ -50,6 +50,12 @@ css and the tester must share the simulation file (same container, or the same `
 
 Output on stdout: `{"type":"state", "t", "css_alive", "supervision", "permit", "channels", "active", "pipeline", "trigger", "schedules", "confirm", "health", "deliveries", "uplinks", "events", "powers", "acoustic_tx", "inputs", "commands"}` at 5 Hz.
 `selftest.sh` runs a scripted session and checks the state lines (TC-CSS-L-01..22, see docs/TEST_CASES.md). `selftest_mavlink.sh` runs css on a real UDP link with `tools/roc_sim` as the signed operator console (TC-CSS-L-23..34); both need `CSS_MAVLINK_KEY` (the scripts set a bench key).
+
+The tester publishes mission segment 13 (OM_13, standby: harbour policy, so Wi-Fi is usable) at every start, so a Wi-Fi bench keeps its channel when the tester is restarted. `run_tester.ps1 -Segment <n>` (env `CSS_TESTER_SEGMENT`) starts it in another segment, for example `-Segment 2` for surface transit.
+
+The TMS model answers like the real TMS: an unauthenticated command is refused ("not authenticated"), `SET_MODE` `SEMI_AUTO` is refused ("not available at platform level"), an accepted `SET_MODE` changes the `control_mode` that the STATUS feed reports (STANDBY, MANUAL, AUTONOMOUS), and the STATUS carries `time_us`.
+
+**TMS report to the MAVLink gateway** (card on the page): choose a type (STATUS, ENERGY, PHASE, WAYPOINT, HEALTH, PROPULSION, or OTHER for a report that has no MAVLink message), edit the JSON, choose the class P0..P3 and whether it is acknowledged, and press *Send once* or *Start* (repeats every N s; "vary" moves position and depth and lowers the state of charge). The report goes on `xl300/tms/comms_request` like a real TMS report; css sends it to the ROC only on the active channel and only if the permit allows its class (P2/P3 are not sent under an override or after LoC-T1). Command: `{"cmd":"tms","report":{...},"priority":2,"ack":false}`.
 
 ## Limits
 - One stimulus source per topic: do not run the tester next to another TMS, PC or SES emulation on the same domain.

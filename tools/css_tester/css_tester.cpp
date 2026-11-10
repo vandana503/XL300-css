@@ -111,7 +111,8 @@ int main(int, char **)
     reader.detach();
 
     // ---- world of the tester (what css reads)
-    int segment = 2;
+    const char *segEnv = std::getenv("CSS_TESTER_SEGMENT"); // the mission segment the tester publishes at start (default 13, OM_13 standby: harbour policy, Wi-Fi usable)
+    int segment = segEnv ? std::atoi(segEnv) : 13;
     bool commExpected = true, expectedValid = true, feedMission = true;
     std::string discretion = "OPEN";
     std::string safeLoiter = "NOT_STARTED";
@@ -129,6 +130,7 @@ int main(int, char **)
     // TMS model: answers the commands of the ROC (CMD_RESULT in a comms_request) and feeds the reports the MAVLink gateway translates
     bool tmsAuto = true, statusFeed = false, healthFeed = false;
     std::set<std::string> refuse;
+    std::string controlMode = "STANDBY"; // the ROC control mode of the TMS model: STANDBY, MANUAL or AUTONOMOUS (SET_MODE accepted)
     uint32_t nextReport = 5000;
     auto report = [&](const json &j, int prio, bool ack = false) {
         x::tms::CommsRequest r;
@@ -353,8 +355,25 @@ int main(int, char **)
             const std::string cmdName = cmdj.is_object() ? cmdj.value("cmd", std::string()) : std::string();
             keep(uplinks, {{"id", s.message_id()}, {"priority", name(kPrio, static_cast<int>(s.priority()))}, {"channel", name(kChannel, static_cast<int>(s.channel()))},
                            {"bytes", s.payload().size()}, {"authenticated", s.authenticated()}, {"cmd", cmdName}, {"text", text.substr(0, 160)}}, 30);
-            if (tmsAuto && !cmdName.empty() && s.authenticated())
-                report({{"t", "CMD_RESULT"}, {"cmd", cmdName}, {"result", refuse.count(cmdName) ? "REFUSED" : "ACCEPTED"}, {"detail", ""}, {"msg", s.message_id()}}, 1);
+            if (tmsAuto && !cmdName.empty())
+            {
+                // like the TMS: an unauthenticated command is refused and not acted on; SEMI_AUTO is not available at platform level
+                std::string result = refuse.count(cmdName) ? "REFUSED" : "ACCEPTED", detail;
+                const std::string modeName = cmdj.is_object() ? cmdj.value("mode", std::string()) : std::string();
+                if (!s.authenticated())
+                {
+                    result = "REFUSED";
+                    detail = "not authenticated";
+                }
+                else if (cmdName == "SET_MODE" && modeName == "SEMI_AUTO")
+                {
+                    result = "REFUSED";
+                    detail = "SEMI_AUTO is not available at platform level";
+                }
+                else if (cmdName == "SET_MODE" && result == "ACCEPTED")
+                    controlMode = modeName == "AUTO" ? "AUTONOMOUS" : modeName == "MANUAL" ? "MANUAL" : modeName == "STANDBY" ? "STANDBY" : controlMode;
+                report({{"t", "CMD_RESULT"}, {"cmd", cmdName}, {"result", result}, {"detail", detail}, {"msg", s.message_id()}}, 1);
+            }
         });
         drain<x::comms::PipelineStatus>(rPipeline, [&](const auto &s) {
             pipeline = {{"depth", json(std::vector<uint32_t>(s.queue_depth().begin(), s.queue_depth().end()))},
@@ -461,7 +480,7 @@ int main(int, char **)
         {
             nextSlow = nowMs + 1000;
             if (statusFeed)
-                report({{"t", "STATUS"}, {"mission", "BENCH"}, {"phase", "TRANSIT"}, {"wp", 2}, {"lat", lat}, {"lon", lon}, {"depth", 12.5}, {"soc", 80.0}, {"nav", "NORMAL"}}, 2);
+                report({{"t", "STATUS"}, {"control_mode", controlMode}, {"time_us", static_cast<long long>(xl300::common::utcNowUs())}, {"mission", "BENCH"}, {"phase", "TRANSIT"}, {"wp", 2}, {"lat", lat}, {"lon", lon}, {"depth", 12.5}, {"soc", 80.0}, {"nav", "NORMAL"}}, 2);
             if (healthFeed)
             {
                 report({{"t", "HEALTH"}, {"ins", 1}, {"ctd", 1}, {"svp", 1}, {"fls", 0}}, 2);
