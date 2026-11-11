@@ -3,6 +3,7 @@
 _Created: 29 Oct 2026 · Created By: USW_
 
 Assumptions, open actions and items to be discussed for the CSS component. The assumptions of the code are in the README table (AS-CSS-01..10).
+A point that is closed is **not deleted**: it moves to the section "Closed points" at the end with the date, the action taken and where to find it, so that the reason and the remedy stay known.
 
 ## Open with other owners (OP-CSS-nn)
 | ID | Item | Effect on this code | Owner |
@@ -40,3 +41,13 @@ Assumptions, open actions and items to be discussed for the CSS component. The a
 - ROC link of SATCOM, 4G/5G (decision open): unified packet and simulation until then.
 - Several ROCs / address learning on one link, MAVLink 1 frames, COMMAND_INT, PARAM and MANUAL_CONTROL messages.
 - A minimum interval per channel for the periodic reports (CSS-B6), a data-age gate on `time_us` (CSS-B2), range checks of the payload values (CSS-B5), the messages of the ROC XML change requests (CSS-B3). Typed DDS topics instead of the JSON payload (CR-DDS-01).
+
+## Closed points
+A closed point keeps its ID and its original text; the action that closed it is recorded here. A point that is only reworded or partly closed stays open above and the closed part is listed here.
+
+| ID | Point as it was | Closed | Action taken | Where |
+|---|---|---|---|---|
+| OP-CSS-17 (first text) | TMS interface: the TMS did not yet send HEALTH and PROPULSION reports or the richer STATUS fields (attitude, speed, battery, water data) that fill OVERVIEW_DATA; it did not accept SET_MODE, SEMI_AUTO, FLOAT, SURFACE, GOTO, SHUTDOWN, DROP_WEIGHT (it answered UPLINK-REJECTED). The old CSS read the navigation, battery and MNSS data from the bus itself | 11 Nov 2026 (the open parts continue as OP-CSS-17 above) | The TMS session implemented the reports of the payload schema (STATUS with control_mode, ENERGY, PHASE, WAYPOINT, HEALTH, PROPULSION, POS, EVENT, ALARM, CONTACT, SUMMARY, NC_*) reading nss, epds, pcs and others, and answers the ROC commands with CMD_RESULT (refuses SEMI_AUTO, answers FAILED / REFUSED with reasons). Checked with the nss, epds and pcs simulators, the real tms and the real css: OVERVIEW_DATA with the simulated position and battery reached a pymavlink ROC | TMS commits `48269cd`, `dfc5e96`; css `tools/e2e_roc`; `docs/TMS_PAYLOADS.md` |
+| Not done: "Run with the real TMS, PC, SES and the acoustic adaptor (the tester plays them)" (the TMS part) | The CSS had been run only against the tester | 11 Nov 2026 (the PC, SES and acoustic adaptor parts stay open under "Not done in the code") | Ran css with the real tms and the nss, epds, pcs simulators in one container | `tools/e2e_roc/README.md` |
+| Contract finding (not numbered): `ChannelId` had RF_LOS and MESH, two names for one RF medium | Two enumerators were treated as two media | 31 Oct 2026 | One enumerator RF_MESH (contract 3.10.0, CR-DDS-34, DEC-40); css renamed `Chan::RfLos` and `Chan::Mesh` to `Chan::RfMesh` and reads RF_LOS / MESH as aliases in the configuration | contract `CHANGELOG.md` 3.10.0; css commit `1cfcf8a` |
+| Wording: the TMS did not know that the mast is fixed (the contract said "requires a deployed mast") | `mast_dependent` read as a deployed mast | 11 Nov 2026 (the TMS window rule continues as OP-CSS-22) | Contract text DEC-43: the antennas are on one fixed mast nobody operates, `mast_dependent` = usable only while surfaced | contract DEC-43; css AS-CSS-17 |
