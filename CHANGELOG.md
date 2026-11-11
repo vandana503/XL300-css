@@ -5,6 +5,7 @@ All notable changes to css. Format: GitFlow (GIT.md), newest first.
 ## [Unreleased]
 
 ### Changed
+- Backend `none` (no driver, the channel stays UNKNOWN) and `sim` fit every channel, the acoustic channels included (before, an acoustic channel refused `none`); `usbl` only an acoustic channel, `mavlink` only a channel with the protocol `mavlink`. A channel that is not on `usbl` does not use the acoustic adaptor (TC-CSS-M-59, M-59b).
 - CMD_RESULT words of the TMS: COMPLETED is ACCEPTED, RECEIVED / STARTED / IN_PROGRESS are IN_PROGRESS (the command stays open, `progress` 0..100, every one restarts the time-out), UNSUPPORTED, BUSY map; a second final result for a closed command sends no second COMMAND_ACK (record); `detail` of a refusal goes to the log (TC-CSS-V-20, V-73). The sequence of every MAVLink channel starts at 0 in each gateway.
 - Payload schema draft D03 (`docs/TMS_PAYLOADS.md`): answers to the TMS questions, rates by channel (8.4), DDS sources of the report fields (8.5), narrow-channel reports version 1 frozen.
 - Control mode of the ROC: OVERVIEW_DATA `control_mode` / `autonomy_status` (enum AUTONOMY_STATUS) come from the `control_mode` of the TMS STATUS report (`STANDBY`, `MANUAL`, `AUTONOMOUS`, `UNKNOWN`), else from the last accepted SET_MODE; MAV_MODE (command, heartbeat) and AUTONOMY_STATUS are translated (TC-CSS-V-71). Semi-Auto is refused by the TMS.

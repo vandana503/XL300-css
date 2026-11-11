@@ -410,10 +410,11 @@ AppConfig fromJson(const json &j)
         const bool ipLink = c.link[static_cast<size_t>(i)] == Link::Mavlink;
         if (!own.empty())
         {
-            const bool ok = isAcoustic(ch) ? (own == "sim" || own == "usbl") : (own == "sim" || own == "none" || (own == "mavlink" && ipLink));
+            // none and sim fit every channel; usbl only an acoustic one; mavlink only a channel with the link protocol mavlink
+            const bool ok = own == "sim" || own == "none" || (own == "usbl" && isAcoustic(ch)) || (own == "mavlink" && ipLink);
             if (!ok)
                 throw std::runtime_error(std::string("drivers.channels.") + toName(ch) + ".backend '" + own +
-                                         "' is not valid for this channel: sim or none (acoustic: sim or usbl; MAVLink channel: also mavlink)");
+                                         "' is not valid for this channel: sim and none fit every channel, usbl only an acoustic channel, mavlink only a channel with the protocol mavlink");
         }
         if (channelBackend(c, a.drivers, ch) == "mavlink" && !a.drivers.mavlinkLinks.count(ch))
             throw std::runtime_error(std::string("drivers.mavlink.links has no entry for the MAVLink channel ") + toName(ch));

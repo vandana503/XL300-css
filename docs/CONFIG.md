@@ -160,7 +160,7 @@ One entry per communication channel, with the channel name as the key. `_comment
 | `protocol` | `unified` · `mavlink` | `unified`: the CSS packet format. `mavlink`: MAVLink 2 to the ROC. A `mavlink` channel needs `mavlink.enabled`. Any other value: the loader throws. Code default `unified`. |
 | `backend` | `sim` · `mavlink` · `usbl` · `none` | `sim`: simulated (needs `sim.enabled`). `mavlink`: the real UDP link (needs `mavlink.enabled` and an entry in `mavlink.links`). `usbl`: the acoustic adaptor (acoustic channels only). `none`: no driver, the channel is UNKNOWN. Any other value: the loader throws. |
 
-Not every backend fits every channel: an acoustic channel takes `sim` or `usbl`; a MAVLink channel takes `sim`, `none` or `mavlink`; other channels take `sim` or `none`.
+`none` and `sim` fit **every** channel (SATCOM, Wi-Fi, RF_MESH, cellular, Ethernet and the acoustic channels): `none` is a channel without a driver (it stays UNKNOWN and is never selected), `sim` is the simulation. `usbl` fits only an acoustic channel and `mavlink` only a channel whose `protocol` is `mavlink`; anything else makes the loader throw (TC-CSS-M-59, M-59b).
 
 | Channel | `enabled` | `protocol` | `backend` |
 |---|---|---|---|

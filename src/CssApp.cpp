@@ -238,7 +238,7 @@ void CssApp::acousticMetrics(uint64_t tick)
         q = std::min(q, 0.35f);
     for (Chan c : {Chan::Acoustic1, Chan::Acoustic2})
     {
-        if (sim_.simulated(c)) // a simulated acoustic channel reports its own metrics (SimChannels::fill)
+        if (channelBackend(config_.core, config_.drivers, c) != "usbl") // sim: SimChannels::fill reports the metrics; none: no driver, the channel stays UNKNOWN
             continue;
         ChannelIn &m = inputs_.channels[static_cast<size_t>(c)];
         m.present = true;
@@ -325,7 +325,7 @@ void CssApp::publishCycle(const Outputs &o, uint64_t tick)
         powerWriter_.publish(s, sampleUs);
     }
     for (const TxOut &x : o.tx)
-        if (x.unit > 0 && !sim_.simulated(x.channel))
+        if (x.unit > 0 && channelBackend(config_.core, config_.drivers, x.channel) == "usbl") // only a channel on the acoustic adaptor
         {
             auto s = toAcousticTx(x, config_.core.acousticAddress, ++commandCounter_);
             acousticTxWriter_.publish(s, sampleUs);
