@@ -143,19 +143,19 @@
    "backend": "mavlink"
   },
   "CELLULAR_4G": {
-   "enabled": true,
+   "enabled": false,
    "protocol": "unified",
-   "backend": "sim"
+   "backend": "none"
   },
   "ACOUSTIC_1": {
    "enabled": true,
    "protocol": "unified",
-   "backend": "sim"
+   "backend": "usbl"
   },
   "ACOUSTIC_2": {
    "enabled": true,
    "protocol": "unified",
-   "backend": "sim"
+   "backend": "usbl"
   }
  },
  "sim": {

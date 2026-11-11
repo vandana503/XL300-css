@@ -6,6 +6,7 @@
 #include "xl300/Shutdown.hpp"
 
 #include <exception>
+#include <map>
 
 #ifndef CSS_VERSION
 #define CSS_VERSION "0.0.0"
@@ -23,8 +24,19 @@ int main(int argc, char **argv)
     {
         const css::AppConfig config = css::loadConfig(path);
         common::log::setLevel(common::log::levelFromString(config.core.logLevel));
+        // the driver of every channel, grouped (sim, mavlink, usbl, none, disabled): each media has its own backend (media.<NAME>.backend)
+        std::map<std::string, std::string> byBackend;
+        for (int i = 0; i < static_cast<int>(css::Chan::EmergencyBeacon); ++i)
+        {
+            const css::Chan c = static_cast<css::Chan>(i);
+            std::string &list = byBackend[css::channelEnabled(config.drivers, c) ? css::channelBackend(config.core, config.drivers, c) : "disabled"];
+            list += (list.empty() ? "" : ", ") + std::string(css::toName(c));
+        }
+        std::string drivers;
+        for (const auto &kv : byBackend)
+            drivers += (drivers.empty() ? "" : " | ") + kv.first + ": " + kv.second;
         common::printBanner({"css", CSS_VERSION, XL300_BUILD_HASH},
-                            {{"Node", config.core.node}, {"Role", config.core.roleSource}, {"Drivers", config.drivers.backend}, {"Config", path}});
+                            {{"Node", config.core.node}, {"Role", config.core.roleSource}, {"Drivers", drivers}, {"Config", path}});
         css::CssApp app(config);
         app.run();
     }
