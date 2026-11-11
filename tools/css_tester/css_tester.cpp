@@ -88,6 +88,7 @@ int main(int, char **)
     auto *rEvent = dds.reader<x::EventPubSubType>(t::kCommsEvent);
     auto *rConfirm = dds.reader<x::SesConfirmationPubSubType>(t::kCommsSesConfirmation);
     auto *rHealth = dds.reader<x::HeartbeatPubSubType>(t::kCommsHealth);
+    auto *rMissionIn = dds.reader<x::tms::MissionContextPubSubType>(t::kTmsMissionContext); // what css reads, from whoever publishes it (this tester, the TMS, a simulator)
 
     std::mutex qm;
     std::deque<json> queue;
@@ -155,6 +156,7 @@ int main(int, char **)
         std::rename(tmp.c_str(), simFile.c_str());
     };
     // collected for the page
+    json missionIn = json::object();
     json sup = json::object(), permit = json::object(), channels = json::object(), active = json::object(), pipeline = json::object(), trigger = json::object(),
          schedules = json::object(), confirm = json::object(), health = json::object();
     json deliveries = json::array(), uplinks = json::array(), events = json::array(), powers = json::array(), acousticTx = json::array(), cmds = json::array();
@@ -339,6 +341,7 @@ int main(int, char **)
             channels[name(kChannel, static_cast<int>(s.channel()))] = {{"availability", name(kAvail, static_cast<int>(s.availability()))}, {"powered", s.powered()},
                                                                        {"registered", s.registered()}, {"quality", s.signal_quality()}, {"mast", s.mast_dependent()}};
         });
+        drain<x::tms::MissionContext>(rMissionIn, [&](const auto &s) { missionIn = {{"segment", static_cast<int>(s.segment())}, {"seen", static_cast<double>(xl300::common::utcNowUs()) / 1e6}}; });
         drain<x::comms::ActiveChannelSelection>(rActive, [&](const auto &s) {
             json ch = json::array();
             for (const auto &c : s.channels())
@@ -523,7 +526,7 @@ int main(int, char **)
                           {"tms_auto", tmsAuto}, {"status_feed", statusFeed}, {"health_feed", healthFeed}, {"refuse", json(std::vector<std::string>(refuse.begin(), refuse.end()))}};
             const json o = {{"type", "state"}, {"t", tSec}, {"css_alive", cssAlive}, {"supervision", sup}, {"permit", permit}, {"channels", channels}, {"active", active},
                             {"pipeline", pipeline}, {"trigger", trigger}, {"schedules", schedules}, {"confirm", confirm}, {"health", health}, {"deliveries", deliveries},
-                            {"uplinks", uplinks}, {"events", events}, {"powers", powers}, {"acoustic_tx", acousticTx}, {"inputs", watch}, {"commands", cmds}};
+                            {"uplinks", uplinks}, {"events", events}, {"powers", powers}, {"acoustic_tx", acousticTx}, {"inputs", watch}, {"mission_in", missionIn}, {"commands", cmds}};
             std::cout << o.dump() << "\n" << std::flush;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));

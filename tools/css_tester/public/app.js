@@ -91,7 +91,11 @@ function onState(s) {
   $("c-css").className = "chip " + (s.css_alive ? "ok" : "bad");
   setText("c-stage", sup.stage || "stage ?");
   $("c-stage").className = "chip " + (sup.stage === "NOMINAL" ? "ok" : sup.stage === "LOC-T1" ? "warn" : "bad");
-  setText("c-mode", sup.mode || "mode ?");
+  // the mode of css follows the mission segment that css reads (from this tester or from another publisher of xl300/tms/mission_context); OM_1 and OM_13 give CM_1_HARBOUR
+  const SEG = ["NONE", "OM_1 harbour", "OM_2 surface transit", "OM_3 submerged transit", "OM_4 endurance", "OM_5 passive sonar", "OM_6 SAS / MA-SSS", "OM_7 sprint", "OM_8 station keeping",
+    "OM_9 pop-up", "OM_10 recovery", "OM_11 collision avoidance", "OM_12 emergency safe state", "OM_13 standby"];
+  const mi = s.mission_in || {};
+  setText("c-mode", (sup.mode || "mode ?") + (mi.segment !== undefined ? "  (segment " + (SEG[mi.segment] || mi.segment) + ")" : ""));
   const chs = (act.channels || []);
   setText("c-active", chs.length ? chs.join(" + ") : "no channel");
   $("c-active").className = "chip " + (chs.length ? "ok" : "warn");
@@ -112,7 +116,7 @@ function onState(s) {
   setText("o-conf", cf.posture ? `#${cf.assertion_id} ${cf.posture}${cf.deviation ? " - " + cf.deviation : ""}` : "-");
   $("o-ch").innerHTML = CHANNELS.map((c) => {
     const k = (s.channels || {})[c] || {};
-    return `<tr><td>${c}${k.mast ? " (mast)" : ""}</td><td><span class="tag ${k.availability === "AVAILABLE" ? "OK" : k.availability === "DEGRADED" ? "DEGRADED" : "FAILED"}">${k.availability || "-"}</span></td><td>${k.powered === undefined ? "-" : k.powered}</td><td class="num">${k.quality === undefined ? "-" : k.quality.toFixed(2)}</td></tr>`;
+    return `<tr><td>${c}${k.mast ? " (fixed mast)" : ""}</td><td><span class="tag ${k.availability === "AVAILABLE" ? "OK" : k.availability === "DEGRADED" ? "DEGRADED" : "FAILED"}">${k.availability || "-"}</span></td><td>${k.powered === undefined ? "-" : k.powered}</td><td class="num">${k.quality === undefined ? "-" : k.quality.toFixed(2)}</td></tr>`;
   }).join("");
   setText("o-active", `active: ${chs.join(", ") || "none"} | packet size limit ${act.mtu ?? "-"} | selected by SES ${act.by_ses ?? "-"}`);
   const sc = s.schedules || {};

@@ -81,6 +81,9 @@ class CssApp
     void shutdown();
     void logLinkChanges();
     void logMedia() const;
+    bool debug_ = false; // log_level debug: every item received from the TMS and the ROC and every item sent, one line each
+    std::string lastMissionSig_;
+    void logDebugOutputs(const Outputs &o);
 };
 
 } // namespace css

@@ -2,7 +2,7 @@
 # Whole chain for a real ROC, in the SDK image (host networking): simulators of the vehicle (nss, epds, pcs, ...), the real tms and the real css.
 # The ROC (on the Windows host) receives the telemetry that the TMS builds from the nss, epds and pcs topics: nothing is typed by hand.
 #   run through run_e2e_roc.ps1. Environment: E2E_SIMS (default "nss epds pcs"), E2E_AUTH (trusted|signing|none), E2E_ROC (ip:port), E2E_PLATFORM (ip:port),
-#   E2E_MISSION (mission file inside tms, default none), E2E_NO_SIM (1: the real nss and adaptors run elsewhere on the domain), CSS_MAVLINK_KEY.
+#   E2E_LOG (css log_level, default the file value; debug logs every item from the TMS and the ROC), E2E_MISSION (mission file inside tms, default none), E2E_NO_SIM (1: the real nss and adaptors run elsewhere on the domain), CSS_MAVLINK_KEY.
 set -u
 OUT=/out/e2e; mkdir -p "$OUT"
 export FASTDDS_BUILTIN_TRANSPORTS=UDPv4
@@ -25,6 +25,7 @@ import json, os
 c = json.load(open("/css/config/css.hils.json"))
 c["latch_file"] = "/tmp/e2e_latch.json"
 c["mavlink"]["authentication"] = os.environ.get("E2E_AUTH", "trusted")
+c["log_level"] = os.environ.get("E2E_LOG") or c.get("log_level", "info")
 c["mavlink"]["links"]["WIFI"] = {"platform": os.environ.get("E2E_PLATFORM", "0.0.0.0:1245"), "roc": os.environ.get("E2E_ROC", "127.0.0.1:1234"), "learn_peer": False}
 json.dump(c, open("/tmp/e2e_css.json", "w"), indent=1)
 PY

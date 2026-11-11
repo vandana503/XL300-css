@@ -48,7 +48,7 @@ This document describes every key of `config/css.json`: what it does, the values
 | `node` | `"css_a"` | `"css_a"` | a node instance name (for example `css_a`, `css_b`, `css_c`) | Name of this replica. Every sample names it as its source. Overridden by `XL300_NODE`. |
 | `node_agent` | `"node_agent_a"` | `"node_agent_a"` | a node agent instance name | The node agent that supplies the replica role. Used when `role_source` is `node_agent`. Overridden by `XL300_NODE_AGENT`. |
 | `role_source` | `"node_agent"` | `"node_agent"` | `node_agent` · `fixed_active` · `fixed_standby` | Where the replica role comes from. `node_agent` is the replicated deployment. `fixed_active` and `fixed_standby` are for the bench, with one instance and no node agent. Overridden by `XL300_ROLE_SOURCE`. |
-| `log_level` | `"info"` | `"info"` | `debug` · `info` · `warn` · `error` | Log verbosity. |
+| `log_level` | `"info"` | `"info"` | `debug` · `info` · `warn` · `error` | Log verbosity. `debug` writes one line for every item received from the TMS and the ROC and every item sent (see below), for testing; use `info` on the vehicle. |
 | `latch_file` | `"config/override_latch.json"` | `"/var/lib/xl300/css/override_latch.json"` | file path | Non-volatile store of the SES override latch. Overridden by `CSS_LATCH_FILE`. The delivered path is relative, for the bench; on the vehicle use a persistent directory. |
 | `control_period_ms` | `100` | `100` | integer, 20 to 500 | Control cycle of the core, in ms (one step per cycle). Other values: the loader throws. |
 | `context_stale_ms` | `3500` | `3500` | integer, 2000 or more | The mission context (1 Hz) older than this is stale. Less than 2000: the loader throws. |
@@ -242,6 +242,23 @@ Further checks on this bench:
 - Start the tester with `-NoCss`; the tester's own css (`config/css.json`) would otherwise run on the same DDS domain as a second ACTIVE css.
 - A latched SES override (`config/override_latch.json`, `"asserted": true`) is restored at start and limits the permit to P0: release it in the tester or delete the file before a bench run.
 - The start-up log must say `WIFI bound 0.0.0.0:1245 ROC 127.0.0.1:1234`, and a UDP tool in listen mode on port 1234 shows a frame about once a second.
+
+### Debug log (`log_level` `debug`)
+
+One line per item, prefixed `RX` (css received it) or `TX` (css sent it):
+
+| Line | Content |
+|---|---|
+| `RX tms/mission_context` | the mission segment that css reads (only when it changes), for example `OM_13 standby`; the css mode follows it (OM_1 and OM_13 give HARBOUR) |
+| `RX tms/comms_request` | message id, class, acknowledged, window, size and the payload text (the JSON report or command result) |
+| `RX tms/comms_schedule` | LoC timers received |
+| `RX roc <channel>` | every MAVLink frame from the ROC: message name, sequence, system, and for COMMAND_LONG the command and parameters |
+| `TX roc <channel>` | every MAVLink frame to the ROC (HEARTBEAT, OVERVIEW_DATA with position and state of charge, COMMAND_ACK with command and result, ...) |
+| `TX comms/uplink` | a ROC command delivered to the TMS: id, class, channel, authenticated, payload text |
+| `TX comms/supervision_state`, `active_channels`, `traffic_permit` | stage, mode and cause; the active channels; the permit with its writer (on change) |
+| `TX comms/message_delivery`, `power_request`, `event` | delivery states, channel power requests, events |
+
+The frames of the unified channels are logged as `unified packet, N bytes`.
 
 ## 9. Quick check
 

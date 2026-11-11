@@ -1,5 +1,6 @@
 #include "CssApp.hpp"
 
+#include "core/MavlinkGateway.hpp"
 #include "io/LatchStore.hpp"
 #include "xl300/Clock.hpp"
 #include "xl300/Log.hpp"
@@ -21,6 +22,26 @@ namespace css {
 
 namespace t = xl300::v3::topics;
 namespace xx = ::xl300;
+
+namespace {
+const char *segmentText(int s)
+{
+    static const char *n[] = {"NONE", "OM_1 harbour", "OM_2 surface transit", "OM_3 submerged transit", "OM_4 endurance", "OM_5 passive sonar", "OM_6 SAS / MA-SSS", "OM_7 sprint",
+                              "OM_8 station keeping", "OM_9 pop-up", "OM_10 recovery", "OM_11 collision avoidance", "OM_12 emergency safe state", "OM_13 standby"};
+    return s >= 0 && s <= 13 ? n[s] : "?";
+}
+// printable text of a payload for the log, cut to max characters; "(N bytes)" when it is not text
+std::string textOf(const css::Bytes &b, size_t max = 220)
+{
+    if (b.empty())
+        return "";
+    for (uint8_t c : b)
+        if (c < 0x20 || c > 0x7E)
+            return "(" + std::to_string(b.size()) + " bytes)";
+    std::string t(b.begin(), b.end());
+    return t.size() > max ? t.substr(0, max) + "..." : t;
+}
+} // namespace
 
 const char *toName(AdaptorState s)
 {
@@ -93,6 +114,9 @@ CssApp::CssApp(AppConfig config)
         xl300::common::log::info("CSS", "MAVLink ROC links open: %d bound (authentication %s)", bound, config_.core.mav.authentication.c_str());
         logLinkChanges();
     }
+    debug_ = config_.core.logLevel == "debug";
+    if (debug_)
+        xl300::common::log::info("CSS", "log_level debug: every item received from the TMS and the ROC and every item sent is logged, one line each (RX / TX)");
     logMedia();
 }
 
@@ -155,13 +179,40 @@ void CssApp::shutdown()
 
 void CssApp::drainInputs(uint64_t tick)
 {
-    drain<xx::tms::MissionContext>(mission_, [&](const auto &s) { applyMission(s, tick, inputs_); });
+    drain<xx::tms::MissionContext>(mission_, [&](const auto &s) {
+        applyMission(s, tick, inputs_);
+        if (debug_)
+        {
+            const MissionIn &m = inputs_.mission;
+            const std::string sig = std::to_string(m.segment) + "|" + std::to_string(m.commExpected) + "|" + std::to_string(static_cast<int>(m.discretion));
+            if (sig != lastMissionSig_) // the context arrives at 1 Hz: only a change is logged
+            {
+                lastMissionSig_ = sig;
+                xl300::common::log::debug("CSS", "RX tms/mission_context: segment %s, comm_expected %s, discretion %d (the policy of the mode follows the segment)", segmentText(m.segment),
+                                          m.commExpected ? "yes" : "no", static_cast<int>(m.discretion));
+            }
+        }
+    });
     drain<xx::pcs::RecoveryStatus>(recovery_, [&](const auto &s) { applyRecovery(s, inputs_); });
     drain<xx::ses::SesOverride>(sesOverride_, [&](const auto &s) { applySesOverride(s, tick, inputs_); });
     drain<xx::ses::SesState>(sesState_, [&](const auto &s) { applySesState(s, tick, inputs_); });
     drain<xx::nss::NavState>(navState_, [&](const auto &s) { applyNav(s, tick, inputs_); });
-    drain<xx::tms::CommsRequest>(request_, [&](const auto &s) { applyRequest(s, inputs_); });
-    drain<xx::tms::CommsSchedule>(schedule_, [&](const auto &s) { applySchedule(s, inputs_); });
+    drain<xx::tms::CommsRequest>(request_, [&](const auto &s) {
+        applyRequest(s, inputs_);
+        if (debug_)
+        {
+            const std::vector<uint8_t> p(s.payload().begin(), s.payload().end());
+            xl300::common::log::debug("CSS", "RX tms/comms_request id=%u class=P%d ack=%s window_end=%s bytes=%zu %s", s.message_id(),
+                                      static_cast<int>(s.priority()) - static_cast<int>(xx::MessagePriority::MESSAGE_PRIORITY_P0), s.acknowledged() ? "yes" : "no",
+                                      s.window_end_us() ? "set" : "-", p.size(), textOf(p).c_str());
+        }
+    });
+    drain<xx::tms::CommsSchedule>(schedule_, [&](const auto &s) {
+        applySchedule(s, inputs_);
+        if (debug_)
+            xl300::common::log::debug("CSS", "RX tms/comms_schedule version %s: T_HB %.0f s, T_ACK %.0f s, T_LOC_1 %.0f s, T_LOC_2 %.0f s, valid %s", s.config_version().to_string().c_str(), s.t_hb_s(),
+                                      s.t_ack_s(), s.t_loc_1_s(), s.t_loc_2_s(), s.valid() ? "yes" : "no");
+    });
     drain<xx::pcs::CommsPostureCommand>(posture_, [&](const auto &s) { applyPosture(s, inputs_); });
     drain<xx::usbl::AcousticModemFrame>(modemRx_, [&](const auto &s) {
         applyModemFrame(s, inputs_);
@@ -290,6 +341,51 @@ void CssApp::publishCycle(const Outputs &o, uint64_t tick)
         xl300::common::log::info("CSS", "%s", r.c_str());
 }
 
+void CssApp::logDebugOutputs(const Outputs &o)
+{
+    static std::string lastSup;
+    const std::string sup = std::string(toName(o.supervision.stage)) + "|" + toName(o.supervision.mode) + "|" + toName(o.supervision.cause);
+    if (sup != lastSup)
+    {
+        lastSup = sup;
+        xl300::common::log::debug("CSS", "TX comms/supervision_state: stage %s, mode %s, cause %s, %.1f s since contact", toName(o.supervision.stage), toName(o.supervision.mode),
+                                  toName(o.supervision.cause), o.supervision.sinceContactS);
+    }
+    if (o.activeChanged)
+    {
+        std::string ch;
+        for (Chan c : o.active.channels)
+            ch += std::string(ch.empty() ? "" : " + ") + toName(c);
+        xl300::common::log::debug("CSS", "TX comms/active_channels: %s%s, packet size limit %u", ch.empty() ? "none" : ch.c_str(), o.active.selectedBySes ? " (selected by the SES)" : "", o.active.packetSizeLimit);
+    }
+    if (o.permitChanged)
+    {
+        std::string tx, rx;
+        for (int i = 0; i < kPrioCount; ++i)
+        {
+            tx += o.permit.tx[static_cast<size_t>(i)] ? "P" + std::to_string(i) + " " : "";
+            rx += o.permit.rx[static_cast<size_t>(i)] ? "P" + std::to_string(i) + " " : "";
+        }
+        xl300::common::log::debug("CSS", "TX comms/traffic_permit (%s): transmit {%s} receive {%s}", o.permit.writer.c_str(), tx.c_str(), rx.c_str());
+    }
+    for (const UplinkOut &u : o.uplink)
+        xl300::common::log::debug("CSS", "TX comms/uplink to the TMS: id=%u class=P%d channel=%s authenticated=%s bytes=%zu %s", u.messageId, static_cast<int>(u.priority), toName(u.channel),
+                                  u.authenticated ? "yes" : "no", u.payload.size(), textOf(u.payload).c_str());
+    for (const DeliveryOut &d : o.deliveries)
+        xl300::common::log::debug("CSS", "TX comms/message_delivery: id=%u class=P%d %s on %s, retry %d", d.messageId, static_cast<int>(d.priority), toName(d.state), toName(d.channel), d.retry);
+    for (const PowerReqOut &p : o.powerRequests)
+        xl300::common::log::debug("CSS", "TX comms/power_request: %s %s (%s)", toName(p.channel), p.on ? "ON" : "OFF", p.reason.c_str());
+    for (const EventOut &e : o.events)
+        xl300::common::log::debug("CSS", "TX comms/event: severity %d %s %s: %s", e.severity, e.category.c_str(), e.code.c_str(), e.text.c_str());
+    for (const TxOut &x : o.tx)
+    {
+        if (links_ && links_->handles(x.channel))
+            xl300::common::log::debug("CSS", "TX roc %s: %s", toName(x.channel), MavlinkGateway::describe(x.bytes).c_str());
+        else
+            xl300::common::log::debug("CSS", "TX %s: unified packet, %zu bytes%s", toName(x.channel), x.bytes.size(), x.unit ? " (acoustic frame)" : "");
+    }
+}
+
 void CssApp::reportHealth(const Outputs &o)
 {
     xl300::common::HealthReport h;
@@ -324,6 +420,16 @@ void CssApp::run()
         acousticMetrics(tick);
         for (RxPacket &p : sim_.takeReplies())
             inputs_.rx.push_back(std::move(p));
+        if (debug_)
+        {
+            for (const RxPacket &p : inputs_.rx)
+            {
+                if (links_ && links_->handles(p.channel))
+                    xl300::common::log::debug("CSS", "RX roc %s: %s", toName(p.channel), MavlinkGateway::describe(p.bytes).c_str());
+                else
+                    xl300::common::log::debug("CSS", "RX %s: unified packet, %zu bytes", toName(p.channel), p.bytes.size());
+            }
+        }
         inputs_.nowMs = tick;
         inputs_.nowUs = xl300::common::utcNowUs();
         const Outputs out = core_.step(inputs_);
@@ -333,6 +439,8 @@ void CssApp::run()
         inputs_.rejectedIssuers.clear();
         if (out.latchChanged && !saveLatch(config_.core.latchFile, out.latch))
             xl300::common::log::error("CSS", "override latch not stored in %s (SRS-COM-SAF-012)", config_.core.latchFile.c_str());
+        if (debug_)
+            logDebugOutputs(out);
         publishCycle(out, tick);
         for (const PowerReqOut &p : out.powerRequests)
             sim_.applyPower(p, tick); // the simulated PDU follows the request after a delay
