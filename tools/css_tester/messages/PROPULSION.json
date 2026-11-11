@@ -1,0 +1,19 @@
+{
+ "_comment": "PROPULSION_STATUS: thrusters, fins, propeller. class and acknowledged belong to this message type (css/docs/TMS_PAYLOADS.md 8.1). Placeholders: $NOW_US / $NOW_S (the time of sending), $UPLINK_ID (the newest uplink message id).",
+ "class": "P2",
+ "acknowledged": false,
+ "report": {
+  "t": "PROPULSION",
+  "time_us": "$NOW_US",
+  "unknown": [],
+  "thruster1": 1,
+  "thruster2": 1,
+  "fin1": 1,
+  "fin2": 1,
+  "fin3": 1,
+  "fin4": 1,
+  "fin5": 1,
+  "fin6": 1,
+  "propeller": 1
+ }
+}

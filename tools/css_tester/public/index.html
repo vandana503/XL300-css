@@ -73,27 +73,19 @@
     </div>
   </div>
   <div class="card">
-    <h2>TMS report to the MAVLink gateway <small>one report, any class P0..P3, once or repeated (xl300/tms/comms_request)</small></h2>
+    <h2>TMS message to the ROC <small>a message type of the TMS; the files are in tools/css_tester/messages/ (xl300/tms/comms_request)</small></h2>
     <div class="row">
-      <label>Type <select id="r-type">
-        <option value="STATUS">STATUS (OVERVIEW_DATA: position, depth, mission, battery)</option>
-        <option value="ENERGY">ENERGY (OVERVIEW_DATA: battery)</option>
-        <option value="PHASE">PHASE (OVERVIEW_DATA: mission phase)</option>
-        <option value="WAYPOINT">WAYPOINT (OVERVIEW_DATA: waypoint)</option>
-        <option value="HEALTH">HEALTH (HEALTH_STATUS_DATA)</option>
-        <option value="PROPULSION">PROPULSION (PROPULSION_STATUS)</option>
-        <option value="OTHER">OTHER (no MAVLink message, shows what is refused)</option>
-      </select></label>
-      <label>Class <select id="r-prio"><option value="0">P0</option><option value="1">P1</option><option value="2" selected>P2</option><option value="3">P3</option></select></label>
-      <label class="checks"><input type="checkbox" id="r-ack"> acknowledged</label>
+      <label>Message <select id="r-type"></select></label>
+      <span id="r-info"></span>
     </div>
-    <div class="row"><label style="width:100%">Report (JSON, edit any field) <textarea id="r-json" rows="6" style="width:100%;font-family:monospace"></textarea></label></div>
+    <div class="row"><label style="width:100%">Payload (read from the file when sent; edit here for a single change) <textarea id="r-json" rows="8" style="width:100%;font-family:monospace"></textarea></label></div>
     <div class="row">
       <button id="r-send">Send once</button>
       <label>every s <input id="r-period" type="number" value="1" min="0.2" step="0.1" style="width:5em"></label>
       <label class="checks"><input type="checkbox" id="r-move" checked> vary position, depth, state of charge</label>
-      <button id="r-start">Start</button><button id="r-stop">Stop</button><span id="r-state"></span>
+      <button id="r-start">Start</button><button id="r-stop">Stop</button><button id="r-reload">Reload file</button><span id="r-state"></span>
     </div>
+  </div>
   </div>
   <div class="card">
     <h2>Platform Controller <small>xl300/pcs/recovery_status</small></h2>

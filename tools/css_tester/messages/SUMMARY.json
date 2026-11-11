@@ -1,0 +1,10 @@
+{
+ "_comment": "no MAVLink message yet: situation summary. class and acknowledged belong to this message type (css/docs/TMS_PAYLOADS.md 8.1). Placeholders: $NOW_US / $NOW_S (the time of sending), $UPLINK_ID (the newest uplink message id).",
+ "class": "P2",
+ "acknowledged": false,
+ "report": {
+  "t": "SUMMARY",
+  "text": "transit on plan, no contacts",
+  "time_us": "$NOW_US"
+ }
+}

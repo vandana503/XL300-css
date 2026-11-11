@@ -1,0 +1,12 @@
+{
+ "_comment": "no MAVLink message yet: bulk data chunk (log, configuration). class and acknowledged belong to this message type (css/docs/TMS_PAYLOADS.md 8.1). Placeholders: $NOW_US / $NOW_S (the time of sending), $UPLINK_ID (the newest uplink message id).",
+ "class": "P3",
+ "acknowledged": true,
+ "report": {
+  "t": "FILE",
+  "name": "log_0001.txt",
+  "size": 4096,
+  "offset": 0,
+  "data_b64": "aGVsbG8="
+ }
+}

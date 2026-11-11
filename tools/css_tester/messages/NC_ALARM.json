@@ -1,0 +1,13 @@
+{
+ "_comment": "narrow channel v1: alarm. class and acknowledged belong to this message type (css/docs/TMS_PAYLOADS.md 8.1). Placeholders: $NOW_US / $NOW_S (the time of sending), $UPLINK_ID (the newest uplink message id).",
+ "class": "P0",
+ "acknowledged": true,
+ "report": {
+  "t": "NC_ALARM",
+  "v": 1,
+  "c": "FLOOD_1",
+  "s": 2,
+  "a": 1,
+  "ts": "$NOW_S"
+ }
+}
