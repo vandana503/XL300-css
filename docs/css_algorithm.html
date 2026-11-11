@@ -50,6 +50,7 @@ drain readers -> channel metrics (assess) -> comms_schedule (apply) -> SES overr
 <p><b>Acknowledged messages</b>: wait T_ACK, retransmit up to N_RETRY times on the same channel, then FAILED (<code>MSG_DELIVERY_FAILED</code>) and a fallback request for that channel. Retry exhaustion alone never declares LOC-T1.</p>
 
 <h2>4. Channels (COM-F4)</h2>
+<p>The antennas of Wi-Fi, RF_MESH, cellular 4G / 5G and SATCOM are on one <b>fixed mast</b> that nobody operates (contract DEC-43): there is no deploy or retract action and css never uses a mast state. A channel of that mast (<code>mast_dependent</code> in <code>channel_state</code>) is unusable while the vehicle is submerged and usable once it is surfaced or in a pop-up window.</p>
 <table>
 <tr><th>Mode (mission segment)</th><th>Channels in order</th></tr>
 <tr><td>Harbour (OM_1, OM_13)</td><td>Wi-Fi, RF_MESH, Ethernet</td></tr>

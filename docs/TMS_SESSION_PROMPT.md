@@ -13,7 +13,7 @@ The operator console (ROC) talks MAVLink 2. Only the **CSS** (`../css`) links th
 - TMS to ROC: `xl300/tms/comms_request` (`tms.CommsRequest`: `message_id`, `priority` P0..P3, `destination` "ROC", `acknowledged`, `window_start_us`, `window_end_us`, `payload`);
 - ROC to TMS: `xl300/comms/uplink` (`comms.UplinkMessage`: `message_id`, `priority`, `channel`, `authenticated`, `payload`).
 
-The CSS translates the reports to MAVLink messages and the ROC commands to JSON commands. **The schema of these payloads is written in `../css/docs/TMS_PAYLOADS.md` (schema version 2 draft). It is your specification.** The reasoning, assumptions and change requests are in `../css/docs/XL300-CSS-RPT-001 R00 Draft D03.docx` (sections 5 to 9). If this prompt, the schema and the code disagree, say so and ask the user; do not guess.
+The CSS translates the reports to MAVLink messages and the ROC commands to JSON commands. **The schema of these payloads is written in `../css/docs/TMS_PAYLOADS.md` (schema version 2 draft). It is your specification.** The reasoning, assumptions and change requests are in `../css/docs/XL300-CSS-RPT-001 R00 Draft D04.docx` (sections 5 to 9). If this prompt, the schema and the code disagree, say so and ask the user; do not guess.
 
 ## What was decided (do not re-open)
 
@@ -56,3 +56,12 @@ Then implement, in small steps with tests after each:
 3. The rates and maximum ages you chose.
 4. Anything in the schema that you think is wrong or missing (the schema and the priority table are drafts: your findings become change requests).
 5. Test results (suite counts) and what you could not verify.
+
+## Follow-up: the communication mast is fixed (contract DEC-43)
+
+The antennas of Wi-Fi, RF, cellular 4G / 5G and SATCOM are on **one fixed mast that nobody operates**: the PC, TMS, EPDS and HSS have no deploy, retract or hold action for it, and the HSS mast topics are about other masts. For the TMS this means:
+
+- The communication window (`CommsPlan.windowOpen`, `TmsCore.cpp` `cp.windowOpen = windowActive_ || (pcFresh_ && in.pc.surfaced && in.pc.mastDeployed)`) must need the vehicle **surfaced only**, not `mastDeployed`. With the HSS mast state in the rule the window never opens on the fixed mast, and the P2 reports (HEALTH, PROPULSION, CONTACT, SUMMARY) never leave in harbour (OPEN_POINTS A-18).
+- `mastUnavailable` (hydraulic degradation: "no pop-up / mast") must not block a communication window request (`CommsPlan.cpp` `!in.mastUnavailable`): it can still block a pop-up that needs the vehicle to surface, if surfacing depends on the hydraulics, but not a mast action that does not exist.
+- A pop-up window (OM-9) means: surface and use the channels of the fixed mast. A channel marked `mast_dependent` in `xl300/comms/channel_state` is usable only while the vehicle is surfaced.
+- In harbour and standby (OM-1, OM-13) on a MAVLink channel send HEALTH and PROPULSION without a window (sustained high-rate link, UMS-SD-003 6.4 CM-1).
