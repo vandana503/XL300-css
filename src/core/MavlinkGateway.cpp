@@ -880,6 +880,55 @@ std::vector<MavlinkGateway::Timed> MavlinkGateway::tick()
     return out;
 }
 
+std::string MavlinkGateway::describe(const Bytes &f)
+{
+    if (f.size() < 12 || f[0] != 0xFD)
+        return "not a MAVLink 2 frame, " + std::to_string(f.size()) + " bytes";
+    const uint32_t id = f[7] | (static_cast<uint32_t>(f[8]) << 8) | (static_cast<uint32_t>(f[9]) << 16);
+    const uint8_t len = f[1];
+    struct Named { const char *name; uint32_t id; };
+    static const Named names[] = MAVLINK_MESSAGE_NAMES; // {"HEARTBEAT", 0}, ... of the dialect
+    std::string name = "msg" + std::to_string(id);
+    for (const Named &nm : names)
+        if (nm.id == id)
+            name = nm.name;
+    std::string out = name + " seq=" + std::to_string(f[4]) + " sys=" + std::to_string(f[5]) + " comp=" + std::to_string(f[6]) +
+                      " len=" + std::to_string(len) + ((f[2] & MAVLINK_IFLAG_SIGNED) ? " signed" : "");
+    mavlink_message_t m{};
+    m.len = len;
+    m.msgid = id;
+    if (10u + len <= f.size())
+        std::memcpy(_MAV_PAYLOAD_NON_CONST(&m), f.data() + 10, len);
+    if (id == MAVLINK_MSG_ID_COMMAND_LONG)
+    {
+        mavlink_command_long_t c{};
+        mavlink_msg_command_long_decode(&m, &c);
+        out += " command=" + std::to_string(c.command) + " param1=" + std::to_string(c.param1) + " param2=" + std::to_string(c.param2);
+    }
+    else if (id == MAVLINK_MSG_ID_COMMAND_ACK)
+    {
+        mavlink_command_ack_t a{};
+        mavlink_msg_command_ack_decode(&m, &a);
+        out += " command=" + std::to_string(a.command) + " result=" + std::to_string(a.result);
+    }
+    else if (id == MAVLINK_MSG_ID_HEARTBEAT)
+    {
+        mavlink_heartbeat_t h{};
+        mavlink_msg_heartbeat_decode(&m, &h);
+        out += " custom_mode=" + std::to_string(h.custom_mode) + " system_status=" + std::to_string(h.system_status);
+    }
+    else if (id == MAVLINK_MSG_ID_OVERVIEW_DATA)
+    {
+        mavlink_overview_data_t o{};
+        mavlink_msg_overview_data_decode(&m, &o);
+        char b[200];
+        std::snprintf(b, sizeof b, " lat=%.6f lon=%.6f depth=%.1f soc=%u control_mode=%u phase=%.15s", o.latitude, o.longitude, static_cast<double>(o.depth), static_cast<unsigned>(o.battery_charge),
+                      static_cast<unsigned>(o.control_mode), o.mission_state);
+        out += b;
+    }
+    return out;
+}
+
 uint64_t MavlinkGateway::lastRocHeartbeatMs(Chan c) const { return lastRocHb_[static_cast<size_t>(c)]; }
 
 } // namespace css

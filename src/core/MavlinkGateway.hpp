@@ -58,6 +58,8 @@ class MavlinkGateway
         std::string note;    // a record for the log (for example a CMD_RESULT that is not sent), empty = none
     };
     Down downlink(Chan channel, const Bytes &adu);
+    // one line for the debug log: message name, sequence, systems and the main content of a MAVLink 2 frame ("?" when it is not one)
+    static std::string describe(const Bytes &frame);
     Bytes heartbeat(Chan channel, bool emergency);
     // P0 emergency transmission under an SES override: OVERVIEW_DATA with the last valid position and the causes
     Bytes emergency(Chan channel, uint32_t assertionId, const std::vector<std::string> &causes, bool havePosition, double lat, double lon);
