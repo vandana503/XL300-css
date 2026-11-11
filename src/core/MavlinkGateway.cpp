@@ -649,6 +649,16 @@ struct MavlinkGateway::Impl
             updateOverview(j);
             return overviewFrame(c);
         }
+        if (t == "POS") // the last known position (class P0): the ROC XML has no position message, so it updates the position fields of OVERVIEW_DATA
+        {
+            json p = {{"lat", j.value("lat", json())}, {"lon", j.value("lon", json())}, {"depth", j.value("depth", json())}};
+            if (j.contains("unknown"))
+                p["unknown"] = j["unknown"];
+            if (j.contains("mode_id"))
+                p["control_mode"] = j["mode_id"]; // AUTONOMY_STATUS number
+            updateOverview(p);
+            return overviewFrame(c);
+        }
         if (t == "HEALTH")
         {
             collectUnknown(j);

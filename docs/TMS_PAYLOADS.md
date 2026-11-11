@@ -254,7 +254,7 @@ css does not send these on a MAVLink channel today (the XML has no message); it 
 |---|---|---|
 | `ALARM` | P0 | `id` (number), `code` (text, up to 24 characters), `severity` (`WARNING`, `CRITICAL`), `text` (up to 80 characters), `active` (true raised, false cleared), `time_us` |
 | `EMERGENCY` | P0 | `cause` (text), `lat`, `lon`, `depth`, `soc`, `text`, `time_us` |
-| `POS` | P0 | `lat`, `lon`, `depth`, `mode_id` (control mode as the AUTONOMY_STATUS number: 0 unknown, 1 manual, 2 autonomous, 3 standby), `time_us` |
+| `POS` (css updates the position fields of OVERVIEW_DATA from it: `lat`, `lon`, `depth`, `mode_id` as `control_mode`; TC-CSS-V-74) | P0 | `lat`, `lon`, `depth`, `mode_id` (control mode as the AUTONOMY_STATUS number: 0 unknown, 1 manual, 2 autonomous, 3 standby), `time_us` |
 | `EVENT` | P1 | `code` (text, up to 24 characters), `text` (up to 80), `wp` (optional), `time_us` |
 | `CONTACT` | P2 | `id`, `class` (text), `lat`, `lon`, `bearing`, `range_m`, `confidence_pct`, `time_us` |
 | `SUMMARY` | P2 | `text` (up to 200 characters), `time_us` |

@@ -1,5 +1,5 @@
 {
- "_comment": "no MAVLink message yet: last known position (mode_id: AUTONOMY_STATUS number). class and acknowledged belong to this message type (css/docs/TMS_PAYLOADS.md 8.1). Placeholders: $NOW_US / $NOW_S (the time of sending), $UPLINK_ID (the newest uplink message id).",
+ "_comment": "last known position: css puts it into the position fields of OVERVIEW_DATA (mode_id: AUTONOMY_STATUS number). class and acknowledged belong to this message type (css/docs/TMS_PAYLOADS.md 8.1). Placeholders: $NOW_US / $NOW_S (the time of sending), $UPLINK_ID (the newest uplink message id).",
  "class": "P0",
  "acknowledged": false,
  "report": {

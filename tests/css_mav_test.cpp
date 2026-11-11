@@ -150,6 +150,20 @@ mavlink_command_ack_t ackOf(const mavlink_message_t &m)
 
 void gatewayTests()
 {
+    // TC-CSS-V-74 POS (last known position, P0) updates the position of OVERVIEW_DATA, the rest of the overview stays
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        gw.setTime(1000, 1000000);
+        auto txt = [](const std::string &t) { return Bytes(t.begin(), t.end()); };
+        gw.downlink(Chan::Wifi, txt(R"({"t":"STATUS","lat":1.0,"lon":2.0,"depth":3.0,"soc":80})"));
+        const auto d = gw.downlink(Chan::Wifi, txt(R"({"t":"POS","lat":13.2,"lon":74.8,"depth":12.5,"mode_id":2})"));
+        mavlink_overview_data_t o{};
+        auto m = roc.parseAll(d.frames);
+        mavlink_msg_overview_data_decode(&m.at(0), &o);
+        check(d.mapped && std::fabs(o.latitude - 13.2) < 1e-9 && std::fabs(o.longitude - 74.8) < 1e-9 && std::fabs(o.depth - 12.5) < 1e-4 && o.battery_charge == 80 && o.control_mode == 2,
+              "TC-CSS-V-74", "POS updates latitude, longitude, depth and the control mode of OVERVIEW_DATA, the state of charge of the last STATUS stays");
+    }
     // TC-CSS-V-73 the words of CMD_RESULT, an in-progress result and a late second result
     {
         MavlinkGateway gw(baseCfg());
