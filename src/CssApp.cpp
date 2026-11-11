@@ -181,16 +181,14 @@ void CssApp::drainInputs(uint64_t tick)
 {
     drain<xx::tms::MissionContext>(mission_, [&](const auto &s) {
         applyMission(s, tick, inputs_);
-        if (debug_)
+        // a change of the mission context is always logged (info): the mode of css follows the segment. It arrives at 1 Hz, so only a change is written.
+        const MissionIn &m = inputs_.mission;
+        const std::string sig = std::to_string(m.segment) + "|" + std::to_string(m.commExpected) + "|" + std::to_string(static_cast<int>(m.discretion));
+        if (sig != lastMissionSig_)
         {
-            const MissionIn &m = inputs_.mission;
-            const std::string sig = std::to_string(m.segment) + "|" + std::to_string(m.commExpected) + "|" + std::to_string(static_cast<int>(m.discretion));
-            if (sig != lastMissionSig_) // the context arrives at 1 Hz: only a change is logged
-            {
-                lastMissionSig_ = sig;
-                xl300::common::log::debug("CSS", "RX tms/mission_context: segment %s, comm_expected %s, discretion %d (the policy of the mode follows the segment)", segmentText(m.segment),
-                                          m.commExpected ? "yes" : "no", static_cast<int>(m.discretion));
-            }
+            lastMissionSig_ = sig;
+            xl300::common::log::info("CSS", "RX tms/mission_context: segment %s, comm_expected %s, discretion %s (the mode of css follows the segment)", segmentText(m.segment), m.commExpected ? "yes" : "no",
+                                     m.discretion == Discretion::Covert ? "COVERT" : m.discretion == Discretion::Reduced ? "REDUCED" : "OPEN");
         }
     });
     drain<xx::pcs::RecoveryStatus>(recovery_, [&](const auto &s) { applyRecovery(s, inputs_); });

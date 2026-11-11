@@ -7,7 +7,7 @@
  "node": "css_a",
  "node_agent": "node_agent_a",
  "role_source": "node_agent",
- "log_level": "debug",
+ "log_level": "info",
  "latch_file": "config/override_latch.json",
  "control_period_ms": 100,
  "context_stale_ms": 3500,
