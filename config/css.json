@@ -184,7 +184,7 @@
   "heartbeat_period_s": 1,
   "link_timeout_s": 5,
   "command_timeout_s": 10,
-  "authentication": "none",
+  "authentication": "trusted",
   "signing_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "roc_heartbeat_is_exchange": true,
   "unknown_as_nan": true,

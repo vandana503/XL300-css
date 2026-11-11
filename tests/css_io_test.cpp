@@ -443,9 +443,13 @@ int main()
         check(channelBackend(a.core, a.drivers, Chan::Satcom) == "sim" && channelBackend(a.core, a.drivers, Chan::Wifi) == "mavlink" &&
                   channelBackend(a.core, a.drivers, Chan::Acoustic1) == "sim" && channelBackend(a.core, a.drivers, Chan::RfMesh) == "mavlink",
               "TC-CSS-M-58", "the shipped configuration: each channel has its own driver (SATCOM, 4G simulated, Wi-Fi, Ethernet and RF_MESH on UDP, acoustic loopback)");
-        check(refused("{\"drivers\": {\"channels\": {\"ACOUSTIC_1\": {\"backend\": \"none\"}}}}") && refused("{\"drivers\": {\"channels\": {\"SATCOM\": {\"backend\": \"mavlink\"}}}}") &&
+        check(refused("{\"drivers\": {\"channels\": {\"ACOUSTIC_1\": {\"backend\": \"mavlink\"}}}}") && refused("{\"drivers\": {\"channels\": {\"SATCOM\": {\"backend\": \"mavlink\"}}}}") &&
                   refused("{\"drivers\": {\"channels\": {\"WIFI\": {\"backend\": \"usbl\"}}}}") && refused("{\"drivers\": {\"channels\": {\"MESH\": {\"backend\": \"modem\"}}}}"),
-              "TC-CSS-M-59", "a backend that does not fit the channel (or is unknown) is refused at load");
+              "TC-CSS-M-59", "a backend that does not fit the channel (or is unknown) is refused at load: mavlink on a unified channel, usbl on a non-acoustic one");
+        const AppConfig z = parseConfig("{\"drivers\": {\"channels\": {\"ACOUSTIC_1\": {\"backend\": \"none\"}, \"ACOUSTIC_2\": {\"backend\": \"sim\"}, \"SATCOM\": {\"backend\": \"none\"}, \"CELLULAR_4G\": {\"backend\": \"sim\"}}}}");
+        check(channelBackend(z.core, z.drivers, Chan::Acoustic1) == "none" && channelBackend(z.core, z.drivers, Chan::Acoustic2) == "sim" && channelBackend(z.core, z.drivers, Chan::Satcom) == "none" &&
+                  channelBackend(z.core, z.drivers, Chan::Cellular4g) == "sim",
+              "TC-CSS-M-59b", "none (no driver) and sim fit every channel, the acoustic channels included");
         const AppConfig b = parseConfig("{\"drivers\": {\"roc_answers\": true, \"channels\": {\"MESH\": {\"roc_answers\": false, \"roc_ack\": false}, \"SATCOM\": {\"backend\": \"none\"}}}}");
         check(channelBackend(b.core, b.drivers, Chan::Satcom) == "none" && channelRocAnswers(b.drivers, Chan::RfMesh) == false && channelRocAck(b.drivers, Chan::RfMesh) == false &&
                   channelRocAnswers(b.drivers, Chan::Satcom) == true,
