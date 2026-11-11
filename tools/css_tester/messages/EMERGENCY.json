@@ -1,0 +1,15 @@
+{
+ "_comment": "no MAVLink message yet: distress / emergency message. class and acknowledged belong to this message type (css/docs/TMS_PAYLOADS.md 8.1). Placeholders: $NOW_US / $NOW_S (the time of sending), $UPLINK_ID (the newest uplink message id).",
+ "class": "P0",
+ "acknowledged": false,
+ "report": {
+  "t": "EMERGENCY",
+  "cause": "SES-LOC-T3",
+  "lat": 13.2,
+  "lon": 74.8,
+  "depth": 0.0,
+  "soc": 70,
+  "text": "loss of communication",
+  "time_us": "$NOW_US"
+ }
+}

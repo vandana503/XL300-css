@@ -96,6 +96,27 @@ def run_tester(hub, cmd):
         time.sleep(2)
 
 
+MESSAGES = os.path.join(HERE, "messages")  # one JSON file per message type of the TMS (class, acknowledged, report); read at every request, edit them freely
+
+
+def message_files():
+    """[{name, class, acknowledged, comment}] of the files of messages/, ordered by class and name"""
+    out = []
+    try:
+        names = sorted(f[:-5] for f in os.listdir(MESSAGES) if f.endswith(".json"))
+    except OSError:
+        names = []
+    for n in names:
+        try:
+            with open(os.path.join(MESSAGES, n + ".json"), encoding="utf-8") as f:
+                d = json.load(f)
+            out.append({"name": n, "class": d.get("class", "P1"), "acknowledged": bool(d.get("acknowledged", False)), "comment": str(d.get("_comment", "")).split(". class and")[0]})
+        except (OSError, ValueError):
+            out.append({"name": n, "class": "?", "acknowledged": False, "comment": "the file is not valid JSON"})
+    out.sort(key=lambda m: (m["class"], m["name"]))
+    return out
+
+
 def make_handler(hub):
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
@@ -122,6 +143,27 @@ def make_handler(hub):
                     pass
                 finally:
                     hub.detach(q)
+                return
+            if self.path == "/api/messages" or self.path.startswith("/api/messages/"):
+                if self.path == "/api/messages":
+                    body = json.dumps(message_files()).encode()
+                else:
+                    name = self.path[len("/api/messages/"):]
+                    if not name.replace("_", "").isalnum():
+                        self.send_error(404)
+                        return
+                    try:
+                        with open(os.path.join(MESSAGES, name + ".json"), "rb") as f:
+                            body = f.read()
+                    except OSError:
+                        self.send_error(404)
+                        return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
             super().do_GET()
 

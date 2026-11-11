@@ -1,0 +1,16 @@
+{
+ "_comment": "no MAVLink message yet: contact report. class and acknowledged belong to this message type (css/docs/TMS_PAYLOADS.md 8.1). Placeholders: $NOW_US / $NOW_S (the time of sending), $UPLINK_ID (the newest uplink message id).",
+ "class": "P2",
+ "acknowledged": false,
+ "report": {
+  "t": "CONTACT",
+  "id": 7,
+  "class": "SURFACE",
+  "lat": 13.21,
+  "lon": 74.81,
+  "bearing": 45,
+  "range_m": 1200,
+  "confidence_pct": 80,
+  "time_us": "$NOW_US"
+ }
+}
