@@ -35,6 +35,8 @@ bool chanFromName(const std::string &s, Chan &out)
 }
 
 bool isWireless(Chan c) { return c != Chan::Ethernet && c != Chan::EmergencyBeacon; }
+// The antennas of Wi-Fi, RF, cellular and SATCOM are on one fixed mast that nobody operates (contract DEC-43): "mast dependent" means usable only while
+// the vehicle is surfaced (the antenna is above the waterline then), never that a mast must be deployed.
 bool isMastDependent(Chan c)
 {
     return c == Chan::Satcom || c == Chan::Wifi || c == Chan::Cellular4g || c == Chan::RfMesh;

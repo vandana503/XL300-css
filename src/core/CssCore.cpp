@@ -525,7 +525,7 @@ void CssCore::manageChannels(const Inputs &in, Outputs &o, bool run)
                 requestPower(c, true, "channel policy", now, o);
                 break;
             }
-    for (int i = 0; i < kChanCount; ++i) // mast channels left outside the policy are powered down
+    for (int i = 0; i < kChanCount; ++i) // channels of the fixed mast left outside the policy are powered down (power saving; no mast action exists)
     {
         const Chan c = static_cast<Chan>(i);
         if (isMastDependent(c) && in.channels[i].present && in.channels[i].powered && !contains(pol, c) && i != active_)
