@@ -249,7 +249,7 @@ One line per item, prefixed `RX` (css received it) or `TX` (css sent it):
 
 | Line | Content |
 |---|---|
-| `RX tms/mission_context` | the mission segment that css reads (only when it changes), for example `OM_13 standby`; the css mode follows it (OM_1 and OM_13 give HARBOUR) |
+| `RX tms/mission_context` | the mission segment that css reads (only when it changes), for example `OM_13 standby`; the css mode follows it (OM_1 and OM_13 give HARBOUR). **Logged at `info` level too**, not only at `debug` |
 | `RX tms/comms_request` | message id, class, acknowledged, window, size and the payload text (the JSON report or command result) |
 | `RX tms/comms_schedule` | LoC timers received |
 | `RX roc <channel>` | every MAVLink frame from the ROC: message name, sequence, system, and for COMMAND_LONG the command and parameters |
