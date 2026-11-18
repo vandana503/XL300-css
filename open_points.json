@@ -1,0 +1,214 @@
+{
+  "_comment": "Open actions, items to be discussed and closed points of this repository (migrated from the hand-written OPEN_POINTS.md on 18 Nov 2026). Assumptions, findings and not done live in the README. Run make_open_points.py (xl300-common tools) after a change and commit the regenerated OPEN_POINTS.md with it. A resolved action is moved to 'closed' as [ID, item, closed date, action taken, owner], never deleted.",
+  "kind": "subsystem",
+  "title": "Communication Subsystem (CSS)",
+  "intro": "OP-CSS-nn are the points open with other owners, the contract findings among them; no priority has been given to them. The assumptions of the code are in the README table AS-CSS-nn. A point that is only reworded or partly closed stays open, and the closed part is listed in section 6.",
+  "actions": [
+    {
+      "id": "OP-CSS-01",
+      "item": "No device interface (ICD) for SATCOM (Iridium Certus, Inmarsat), RF_MESH, Wi-Fi, 4G, Ethernet port and the emergency beacon: no adaptors exist for them",
+      "effect": "Driver layer is a simulation (`drivers.backend: sim`) or `none`; channel metrics, power and registration are simulated; SRS-COM-IF-004 and FUN-019 open",
+      "owner": "Comms / device owners",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-02",
+      "item": "`xl300/usbl/health` is one heartbeat for both acoustic units; there is no per-unit link metric",
+      "effect": "Both acoustic channels share one availability; quality from the last frame integrity (AS-CSS-09)",
+      "owner": "Acoustic adaptor owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-03",
+      "item": "ROC link protocol and gateway (MAVLink for telemetry and commands, SRS-COM-IF-010) and the packet CRC / cipher algorithms (SRS-COM-FUN-009, SEC-005) are TBD",
+      "effect": "Packets are opaque to the ROC side; `TestCipher` placeholder; the ROC is simulated",
+      "owner": "Systems Engineering / Programme Security Authority",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-04",
+      "item": "**Contract finding**: `CommMode` has CM_1..CM_6 (CM_6 = Emergency); the SRS and SAD need Recovery (CM-6) and Emergency (CM-7)",
+      "effect": "Recovery is published as CM_2_SURFACE_TRANSIT; needs a contract change request (new value)",
+      "owner": "DDS contract owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-05",
+      "item": "**Contract finding**: `comms/event` has no SES subscriber (tms, pcs, dls), SRS-COM-SEC-004 and LOG-001 report to SES",
+      "effect": "SES sees the faults only through `comms/health`",
+      "owner": "DDS contract owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-06",
+      "item": "**Contract finding**: the contract types carry no per-sample validity (SRS-COM-IF-007) and `ActiveChannelSelection` has no data rate or latency class (SRS-COM-IF-002)",
+      "effect": "Packet size limit only",
+      "owner": "DDS contract owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-07",
+      "item": "**Contract finding**: no release message of the SES (SRS-COM-SAF-015 \"SES_OVERRIDE_RELEASE\") and no authentication field on `ses/override`",
+      "effect": "Release is `NOT_ASSERTED` from an ses node (AS-CSS-07); authentication is the source of the sample on the safety partition",
+      "owner": "SES owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-08",
+      "item": "**Contract finding**: no TMS authorisation of P3 outside harbour / recovery (SRS-COM-FUN-006) and no mission-state `COMM_EXPECTED` source other than `mission_context`",
+      "effect": "`p3_any_segment` in the configuration",
+      "owner": "TMS owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-09",
+      "item": "`xl300/comms/command_status` is not published: `pcs/comms_command` is executed but not answered",
+      "effect": "PC cannot see the result of a pop-up command",
+      "owner": "CSS owner (next step)",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-10",
+      "item": "SAD 5.3.2 (LOC-T2: P0 and P1) against SRS-COM-FUN-005 (P0) and SAD 6.2 \"T_LOC_3\" naming",
+      "effect": "AS-CSS-03; the SAD needs one wording",
+      "owner": "SAD owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-11",
+      "item": "Emergency payload format (P0 message to recovery assets) and the energy / exposure limits of the emergency transmission are not defined",
+      "effect": "Placeholder payload: assertion id, causes, position, time",
+      "owner": "Systems Engineering / Safety",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-12",
+      "item": "LoC timing is \"to be defined channel wise\" (SAD Table 4)",
+      "effect": "One set of timers for all channels",
+      "owner": "Systems Engineering",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-13",
+      "item": "The MAVLink dialect has no message for events, contacts, mission results, phase changes or log export (no STATUSTEXT)",
+      "effect": "Those TMS reports are not sent on a MAVLink channel (counted, logged); the phase is in OVERVIEW_DATA.mission_state. A message is needed, or the ROC reads them elsewhere",
+      "owner": "ROC software owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-14",
+      "item": "A mission file above the uplink unit (4096 bytes compact JSON, `UplinkMessage.payload`) cannot reach the TMS; TMS A-02",
+      "effect": "The FTP upload is refused (NAK) and logged; the samples of the old CSS are 1.2 .. 1.8 KB compact",
+      "owner": "TMS owner / DDS contract owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-15",
+      "item": "There is no per-message acknowledgement on the MAVLink link (UDP, telemetry)",
+      "effect": "A unit that asks for an acknowledgement is DELIVERED when it is sent on a MAVLink channel; the TMS cannot tell that the ROC received it",
+      "owner": "Systems Engineering / ROC software owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-16",
+      "item": "MAVLink signing authenticates, it does not encrypt (SRS-COM-SEC-001 asks for encryption on wireless channels, SEC-005 the policy of the Programme Security Authority). The ROC must sign (key management, rotation)",
+      "effect": "Authentication `signing` (default), `trusted` for a controlled cable, `none` never authenticates; no encryption on the MAVLink channels",
+      "owner": "Programme Security Authority / ROC software owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-17",
+      "item": "TMS interface (schema `docs/TMS_PAYLOADS.md`, prompt `docs/TMS_SESSION_PROMPT.md`): the TMS session implements the reports (STATUS with control_mode, HEALTH, PROPULSION, EVENT, ALARM, POS, NC_*) and the commands. Still open on the TMS side (its OPEN_POINTS A-18 to A-23): what ABORT.action 2, FLOAT, SURFACE, GOTO, SHUTDOWN and DROP_WEIGHT do on the vehicle, the partial-start keys of START, P2 held back without a communication window, fin order and the meaning of current_speed. MANUAL_CONTROL (joystick) has no path at all",
+      "effect": "The gateway maps those reports / commands when they come (keys in `MavlinkGateway.cpp`); until then the console shows NaN and the commands are refused; DROP_WEIGHT and SHUTDOWN must be decided with the SES / Safety Controller before any executor accepts them",
+      "owner": "TMS owner / SES owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-18",
+      "item": "ROC compatibility of the first telemetry: vehicle type 12 (the old CSS sent 0), unknown values NaN (the old sent 0), `COMMAND_ACK` target system, the signing key and its provisioning",
+      "effect": "Configurable (`vehicle_type`, `unknown_as_nan`)",
+      "owner": "ROC software owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-19",
+      "item": "**Class of ABORT, SHUTDOWN and DROP_WEIGHT**: UMS-SD-003 6.5 lists abort / return under P1, so they are P1; ideally P0 (never discarded, allowed after LoC-T2 and under an override; a P1 answer after LoC-T1 is not sent). Change request CR-CSS-01",
+      "effect": "`mavlink.safety_command_class` (P1 default, P0)",
+      "owner": "Systems Engineering / SD owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-20",
+      "item": "**ROC control modes against the platform modes**: the ROC has Standby, Manual (harbour), Autonomous and Semi-Auto (not available at platform level, refused by the TMS) against the operation modes OM-1 to OM-13; the XML numbers the command (MAV_MODE) and the report (AUTONOMY_STATUS) differently, has two fields of the same enum (control_mode, autonomy_status) and PLC without meaning (report XL300-CSS-RPT-001 section 6.6, CR-ROC-05, 11, 12)",
+      "effect": "The gateway translates and takes control_mode from the TMS STATUS; HEARTBEAT custom_mode carries MAV_MODE (what the ROC expects there is not known)",
+      "owner": "ROC software owner / TMS owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-21",
+      "item": "**ROC XML gaps**: no message for alarm, event, distress, last known position, contact, summary, and no data time in OVERVIEW_DATA, HEALTH and PROPULSION (CR-ROC-01 to 04); units and labels (CR-ROC-06, 08); common.xml messages the vehicle does not handle (CR-ROC-07)",
+      "effect": "The TMS sends the items; css counts the unmapped ones (OP-CSS-13). The report of changes for the ROC and XML side is XL300-CSS-RPT-001 sections 6 and 9",
+      "owner": "ROC software owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-22",
+      "item": "The TMS holds P2 items (HEALTH, PROPULSION, CONTACT, SUMMARY) back unless a communication window is open (existing traffic policy, TMS A-18). The window is open only when the PC reports surfaced **and a mast deployed**, but the antennas of Wi-Fi, RF, cellular and SATCOM are on a fixed mast that nobody operates (DEC-43): no mast state exists for them, so the window never opens on the HSS mast state and the reports do not leave in harbour. The window must need the vehicle surfaced only. css permits P2 in nominal operation",
+      "effect": "HEALTH_STATUS_DATA and PROPULSION_STATUS stay NaN / absent at the ROC in harbour until the policy is relaxed for the MAVLink channels in harbour and standby",
+      "owner": "TMS owner / Systems Engineering",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-23",
+      "item": "Assumptions of the TMS mapping that need an owner: order of fin1 to fin6 against the six planes, current_speed (speed of flow_body or speed_through_water), payload health sources (`xl300/mps/payload_status`; no source for oas and cameras), salinity unit (PSU in the contract, '%' in the XML)",
+      "effect": "Schema 8.5 lists them as proposals",
+      "owner": "TMS owner / ROC software owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-24",
+      "item": "Real ROC test (Docker Desktop bench): the vehicle heartbeat and telemetry are checked with an independent encoder (pymavlink); the ROC side (signing required or not, strict field parsing of every message) is not yet seen",
+      "effect": "`authentication` none on the bench; `tools/mavlink_golden`",
+      "owner": "ROC software owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-25",
+      "item": "**OM-13 standby has no mode of its own in css**: the mission segment OM_13 (standby) and OM_1 (harbour) both give `CM_1_HARBOUR` (policy Wi-Fi, RF_MESH, Ethernet); the contract `CommMode` has no standby value, so the tester and the viewers show CM_1_HARBOUR while the segment is OM_13. Whether standby needs its own channel list, P3 rules or CommMode value is undecided",
+      "effect": "The mode chip of css_tester shows the segment next to the mode; the debug log shows the segment received",
+      "owner": "Systems Engineering / DDS contract owner",
+      "priority": ""
+    }
+  ],
+  "discuss": [],
+  "closed": [
+    [
+      "OP-CSS-17 (first text)",
+      "TMS interface: the TMS did not yet send HEALTH and PROPULSION reports or the richer STATUS fields (attitude, speed, battery, water data) that fill OVERVIEW_DATA; it did not accept SET_MODE, SEMI_AUTO, FLOAT, SURFACE, GOTO, SHUTDOWN, DROP_WEIGHT (it answered UPLINK-REJECTED). The old CSS read the navigation, battery and MNSS data from the bus itself",
+      "11 Nov 2026 (the open parts continue as OP-CSS-17 above)",
+      "The TMS session implemented the reports of the payload schema (STATUS with control_mode, ENERGY, PHASE, WAYPOINT, HEALTH, PROPULSION, POS, EVENT, ALARM, CONTACT, SUMMARY, NC_*) reading nss, epds, pcs and others, and answers the ROC commands with CMD_RESULT (refuses SEMI_AUTO, answers FAILED / REFUSED with reasons). Checked with the nss, epds and pcs simulators, the real tms and the real css: OVERVIEW_DATA with the simulated position and battery reached a pymavlink ROC. Where: TMS commits `48269cd`, `dfc5e96`; css `tools/e2e_roc`; `docs/TMS_PAYLOADS.md`",
+      "USW"
+    ],
+    [
+      "Not done: \"Run with the real TMS, PC, SES and the acoustic adaptor (the tester plays them)\" (the TMS part)",
+      "The CSS had been run only against the tester",
+      "11 Nov 2026 (the PC, SES and acoustic adaptor parts stay open under \"Not done in the code\")",
+      "Ran css with the real tms and the nss, epds, pcs simulators in one container. Where: `tools/e2e_roc/README.md`",
+      "USW"
+    ],
+    [
+      "Contract finding (not numbered): `ChannelId` had RF_LOS and MESH, two names for one RF medium",
+      "Two enumerators were treated as two media",
+      "31 Oct 2026",
+      "One enumerator RF_MESH (contract 3.10.0, CR-DDS-34, DEC-40); css renamed `Chan::RfLos` and `Chan::Mesh` to `Chan::RfMesh` and reads RF_LOS / MESH as aliases in the configuration. Where: contract `CHANGELOG.md` 3.10.0; css commit `1cfcf8a`",
+      "USW"
+    ],
+    [
+      "Wording: the TMS did not know that the mast is fixed (the contract said \"requires a deployed mast\")",
+      "`mast_dependent` read as a deployed mast",
+      "11 Nov 2026 (the TMS window rule continues as OP-CSS-22)",
+      "Contract text DEC-43: the antennas are on one fixed mast nobody operates, `mast_dependent` = usable only while surfaced. Where: contract DEC-43; css AS-CSS-17",
+      "USW"
+    ]
+  ]
+}
