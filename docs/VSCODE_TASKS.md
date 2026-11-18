@@ -86,7 +86,7 @@ Open http://localhost:8098. The help page is `tools/css_tester/public/guide.html
 | Closed loop over the bus | `Self test` (about 3 minutes) |
 | Watch css decide | `Run css` in one terminal, and the tester page with `run_tester.ps1 -NoCss` (css runs elsewhere, same domain) |
 | Step through a scenario | `Debug css_core_test` |
-| Regenerate the test case reference | run `STANDALONE_TEST/build_css_test_cases.py` after a new run (container tests and self test); output is `docs/TEST_CASES.md` |
+| Regenerate the test case reference | run `make_test_cases.py --repo .` (xl300-common tools; in the SDK image `$XL300_COMMON_TOOLS`), driven by `tests/test_cases.json` after a new run (container tests and self test); output is `docs/TEST_CASES.md` |
 
 ## 7. Known issues in the current setup
 
