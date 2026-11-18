@@ -1,0 +1,43 @@
+{
+  "_comment": "Read by make_test_cases.py (xl300-common tools), which writes docs/TEST_CASES.md. Migrated on 18 Nov 2026 from STANDALONE_TEST/build_css_test_cases.py. Regexes are Python syntax; result files are relative to tests/results.",
+  "title": "css test cases",
+  "intro": "Reference of every test ID of `css` with its stored result.",
+  "id_regex": "TC-CSS-[A-Z]-\\d+[a-z]?",
+  "sections": [
+    {
+      "heading": "1. Core scenarios (css_core_test)",
+      "source": "tests/results/css_core_test.log",
+      "logs": [
+        "css_core_test.log"
+      ]
+    },
+    {
+      "heading": "2. MAVLink ROC link (css_mav_test)",
+      "source": "tests/results/css_mav_test.log",
+      "logs": [
+        "css_mav_test.log"
+      ]
+    },
+    {
+      "heading": "3. Configuration, contract mapping, links and drivers (css_io_test)",
+      "source": "tests/results/css_io_test.log",
+      "logs": [
+        "css_io_test.log"
+      ]
+    },
+    {
+      "heading": "4. Closed loop over the bus (selftest, css + css_tester)",
+      "source": "tests/results/selftest_checks.log",
+      "logs": [
+        "selftest_checks.log"
+      ]
+    },
+    {
+      "heading": "5. Closed loop with the operator console over UDP (selftest_mavlink, css + css_tester + roc_sim)",
+      "source": "tests/results/selftest_mavlink_checks.log",
+      "logs": [
+        "selftest_mavlink_checks.log"
+      ]
+    }
+  ]
+}
