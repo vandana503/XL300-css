@@ -82,3 +82,12 @@ Last run (11 Nov 2026, SDK 3.10.1-1, no warnings): core 90/90, MAVLink 82/82, io
 
 ## Bench tester and viewer
 `tools/css_tester` (page on port 8098, `run_tester.ps1`, README there): plays the TMS (also its reports and the command results for the MAVLink gateway), the PC, the SES (with a decision model), the navigation, and controls the simulated channels and ROC. `tools/roc_sim`: the operator console of the MAVLink link over UDP (README there). `support/xl300-viewers/viewers/css` (port 8116): passive monitor of everything css publishes and reads.
+
+## Not done
+- Restore / backlog policy after recovery (SRS-COM-FDIR-007), configuration content hash (CFG-001 / 002).
+- `comms/command_status` for the PC pop-up command (OP-CSS-09).
+- Replica failover on the bus; the standby keeps the supervision clock and the latch from the same inputs but this is not yet tested across nodes.
+- Run with the real TMS, PC, SES and the acoustic adaptor (the tester plays them), and with the real ROC over Wi-Fi, direct Ethernet and RF.
+- ROC link of SATCOM, 4G/5G (decision open): unified packet and simulation until then.
+- Several ROCs / address learning on one link, MAVLink 1 frames, COMMAND_INT, PARAM and MANUAL_CONTROL messages.
+- A minimum interval per channel for the periodic reports (CSS-B6), a data-age gate on `time_us` (CSS-B2), range checks of the payload values (CSS-B5), the messages of the ROC XML change requests (CSS-B3). Typed DDS topics instead of the JSON payload (CR-DDS-01).
