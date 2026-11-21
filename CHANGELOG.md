@@ -5,6 +5,7 @@ All notable changes to css. Format: GitFlow (GIT.md), newest first.
 ## [Unreleased]
 
 ### Changed
+- Tester webui `css_tester`: no browser storage, no-store headers on every response, `autocomplete="off"` on every form field, page reloads when restored from the back/forward cache; numeric headings aligned like their values (`th.num`, `td.num` right).
 - The start banner shows the driver of every channel grouped by backend (`Drivers  disabled: ... | mavlink: WIFI | sim: ACOUSTIC_1, ACOUSTIC_2`), not the global default `sim`, which only applies to a channel without its own backend.
 - Backend `none` (no driver, the channel stays UNKNOWN) and `sim` fit every channel, the acoustic channels included (before, an acoustic channel refused `none`); `usbl` only an acoustic channel, `mavlink` only a channel with the protocol `mavlink`. A channel that is not on `usbl` does not use the acoustic adaptor (TC-CSS-M-59, M-59b).
 - CMD_RESULT words of the TMS: COMPLETED is ACCEPTED, RECEIVED / STARTED / IN_PROGRESS are IN_PROGRESS (the command stays open, `progress` 0..100, every one restarts the time-out), UNSUPPORTED, BUSY map; a second final result for a closed command sends no second COMMAND_ACK (record); `detail` of a refusal goes to the log (TC-CSS-V-20, V-73). The sequence of every MAVLink channel starts at 0 in each gateway.
