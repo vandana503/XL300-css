@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-store">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>css tester</title>
 <link rel="stylesheet" href="style.css">
@@ -25,15 +26,15 @@
   <div class="card">
     <h2>TMS mission context <small>xl300/tms/mission_context</small></h2>
     <div class="grid2">
-      <label>Segment <select id="m-seg">
+      <label>Segment <select autocomplete="off" id="m-seg">
         <option value="1">OM_1 harbour</option><option value="2">OM_2 surface transit</option><option value="3">OM_3 submerged transit</option>
         <option value="8">OM_8 station keeping</option><option value="9">OM_9 pop-up window</option><option value="10">OM_10 recovery</option><option value="13" selected>OM_13 standby</option></select></label>
-      <label>Discretion <select id="m-disc"><option>OPEN</option><option>REDUCED</option><option>COVERT</option></select></label>
+      <label>Discretion <select autocomplete="off" id="m-disc"><option>OPEN</option><option>REDUCED</option><option>COVERT</option></select></label>
     </div>
     <div class="row">
-      <label class="checks"><input type="checkbox" id="m-exp" checked> COMM_EXPECTED</label>
-      <label class="checks"><input type="checkbox" id="m-valid" checked> expectation valid</label>
-      <label class="checks"><input type="checkbox" id="m-feed" checked> publish</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="m-exp" checked> COMM_EXPECTED</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="m-valid" checked> expectation valid</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="m-feed" checked> publish</label>
       <button id="m-apply">Apply</button>
     </div>
   </div>
@@ -41,49 +42,49 @@
     <h2>Channels and ROC <small>simulation file of css</small></h2>
     <div class="row" id="ch-rows"></div>
     <div class="row">
-      <label class="checks"><input type="checkbox" id="r-ans" checked> ROC answers heartbeats</label>
-      <label class="checks"><input type="checkbox" id="r-ack" checked> ROC acknowledges data</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="r-ans" checked> ROC answers heartbeats</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="r-ack" checked> ROC acknowledges data</label>
       <button id="r-apply">Apply</button>
     </div>
     <div class="row">
-      <label>Uplink text <input id="u-text" value="abort"></label>
-      <label>Class <select id="u-prio"><option value="0">P0</option><option value="1" selected>P1</option><option value="2">P2</option></select></label>
-      <label>Channel <select id="u-chan"></select></label>
+      <label>Uplink text <input autocomplete="off" id="u-text" value="abort"></label>
+      <label>Class <select autocomplete="off" id="u-prio"><option value="0">P0</option><option value="1" selected>P1</option><option value="2">P2</option></select></label>
+      <label>Channel <select autocomplete="off" id="u-chan"></select></label>
       <button id="u-send">Send uplink from the ROC</button>
     </div>
   </div>
   <div class="card">
     <h2>Messages from the TMS <small>xl300/tms/comms_request</small></h2>
     <div class="row">
-      <label>Id <input id="s-id" type="number" value="1" min="1"></label>
-      <label>Class <select id="s-prio"><option value="0">P0</option><option value="1" selected>P1</option><option value="2">P2</option><option value="3">P3</option></select></label>
-      <label>Bytes <input id="s-size" type="number" value="40"></label>
-      <label class="checks"><input type="checkbox" id="s-ack" checked> acknowledged</label>
+      <label>Id <input autocomplete="off" id="s-id" type="number" value="1" min="1"></label>
+      <label>Class <select autocomplete="off" id="s-prio"><option value="0">P0</option><option value="1" selected>P1</option><option value="2">P2</option><option value="3">P3</option></select></label>
+      <label>Bytes <input autocomplete="off" id="s-size" type="number" value="40"></label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="s-ack" checked> acknowledged</label>
       <button id="s-send">Send</button>
     </div>
-    <div class="row"><label>Pop-up window s <input id="p-dur" type="number" value="30"></label><button id="p-open">Open pop-up (PC command)</button><button id="p-close">Close</button></div>
+    <div class="row"><label>Pop-up window s <input autocomplete="off" id="p-dur" type="number" value="30"></label><button id="p-open">Open pop-up (PC command)</button><button id="p-close">Close</button></div>
   </div>
   <div class="card">
     <h2>TMS model <small>reports and command results for the MAVLink gateway</small></h2>
     <div class="row">
-      <label class="checks"><input type="checkbox" id="tm-auto" checked> answer ROC commands (CMD_RESULT)</label>
-      <label class="checks"><input type="checkbox" id="tm-status"> STATUS report 1 Hz</label>
-      <label class="checks"><input type="checkbox" id="tm-health"> HEALTH / PROPULSION reports</label>
-      <label class="checks"><input type="checkbox" id="tm-refuse"> refuse ABORT</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="tm-auto" checked> answer ROC commands (CMD_RESULT)</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="tm-status"> STATUS report 1 Hz</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="tm-health"> HEALTH / PROPULSION reports</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="tm-refuse"> refuse ABORT</label>
       <button id="tm-apply">Apply</button>
     </div>
   </div>
   <div class="card">
     <h2>TMS message to the ROC <small>a message type of the TMS; the files are in tools/css_tester/messages/ (xl300/tms/comms_request)</small></h2>
     <div class="row">
-      <label>Message <select id="r-type"></select></label>
+      <label>Message <select autocomplete="off" id="r-type"></select></label>
       <span id="r-info"></span>
     </div>
-    <div class="row"><label style="width:100%">Payload (read from the file when sent; edit here for a single change) <textarea id="r-json" rows="8" style="width:100%;font-family:monospace"></textarea></label></div>
+    <div class="row"><label style="width:100%">Payload (read from the file when sent; edit here for a single change) <textarea autocomplete="off" id="r-json" rows="8" style="width:100%;font-family:monospace"></textarea></label></div>
     <div class="row">
       <button id="r-send">Send once</button>
-      <label>every s <input id="r-period" type="number" value="1" min="0.2" step="0.1" style="width:5em"></label>
-      <label class="checks"><input type="checkbox" id="r-move" checked> vary position, depth, state of charge</label>
+      <label>every s <input autocomplete="off" id="r-period" type="number" value="1" min="0.2" step="0.1" style="width:5em"></label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="r-move" checked> vary position, depth, state of charge</label>
       <button id="r-start">Start</button><button id="r-stop">Stop</button><button id="r-reload">Reload file</button><span id="r-state"></span>
     </div>
   </div>
@@ -91,35 +92,35 @@
   <div class="card">
     <h2>Platform Controller <small>xl300/pcs/recovery_status</small></h2>
     <div class="grid2">
-      <label>Safe loiter <select id="pc-loiter"><option>NOT_STARTED</option><option>ACTIVE</option><option>COMPLETED</option><option>ABORTED</option></select></label>
-      <label>Loiter duration s <input id="pc-delay" type="number" value="5"></label>
+      <label>Safe loiter <select autocomplete="off" id="pc-loiter"><option>NOT_STARTED</option><option>ACTIVE</option><option>COMPLETED</option><option>ABORTED</option></select></label>
+      <label>Loiter duration s <input autocomplete="off" id="pc-delay" type="number" value="5"></label>
     </div>
     <div class="row">
-      <label class="checks"><input type="checkbox" id="pc-auto" checked> follow LOC-T2 / T3 (model)</label>
-      <label class="checks"><input type="checkbox" id="pc-surf"> surfaced</label>
-      <label class="checks"><input type="checkbox" id="pc-done"> recovery complete</label>
-      <label class="checks"><input type="checkbox" id="pc-feed" checked> publish</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="pc-auto" checked> follow LOC-T2 / T3 (model)</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="pc-surf"> surfaced</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="pc-done"> recovery complete</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="pc-feed" checked> publish</label>
       <button id="pc-apply">Apply</button>
     </div>
   </div>
   <div class="card">
     <h2>SES <small>xl300/ses/override, state</small></h2>
     <div class="row">
-      <label class="checks"><input type="checkbox" id="se-auto" checked> decide on LOC_T3_TRIGGER (model)</label>
-      <label>after s <input id="se-delay" type="number" value="2"></label>
-      <label class="checks"><input type="checkbox" id="se-feed" checked> publish</label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="se-auto" checked> decide on LOC_T3_TRIGGER (model)</label>
+      <label>after s <input autocomplete="off" id="se-delay" type="number" value="2"></label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="se-feed" checked> publish</label>
       <button id="se-apply">Apply</button>
     </div>
     <div class="row">
-      <label>Cause <select id="se-cause"><option>SES-NAV-INVALID</option><option>SES-WATER-INGRESS</option><option>SES-ENERGY-EMRG</option><option>SES-LOC-T3</option></select></label>
+      <label>Cause <select autocomplete="off" id="se-cause"><option>SES-NAV-INVALID</option><option>SES-WATER-INGRESS</option><option>SES-ENERGY-EMRG</option><option>SES-LOC-T3</option></select></label>
       <button class="danger" id="se-assert">Assert override</button><button id="se-release">Release (authenticated)</button>
     </div>
   </div>
   <div class="card">
     <h2>Navigation and timing</h2>
     <div class="row">
-      <label>Lat <input id="n-lat" type="number" value="13.2" step="0.1"></label><label>Lon <input id="n-lon" type="number" value="80.3" step="0.1"></label>
-      <label class="checks"><input type="checkbox" id="n-valid" checked> position valid</label><button id="n-apply">Apply</button>
+      <label>Lat <input autocomplete="off" id="n-lat" type="number" value="13.2" step="0.1"></label><label>Lon <input autocomplete="off" id="n-lon" type="number" value="80.3" step="0.1"></label>
+      <label class="checks"><input autocomplete="off" type="checkbox" id="n-valid" checked> position valid</label><button id="n-apply">Apply</button>
     </div>
     <div class="row">
       <button id="t-fast" title="T_HB 5 s, T_ACK 2 s, T_FB 4 s, T_LOC_1 20 s, T_LOC_2 60 s, 2 retries">Bench timers (LoC in 20 s / 60 s)</button>

@@ -37,7 +37,7 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 table { border-collapse: collapse; width: 100%; font-size: 12px; }
 th, td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; }
-td.num { text-align: right; font-variant-numeric: tabular-nums; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 .faults { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 10px; }
 .faults label { flex-direction: row; align-items: center; gap: 4px; color: var(--text); margin: 0; }
