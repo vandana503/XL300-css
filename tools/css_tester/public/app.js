@@ -13,7 +13,7 @@ const checked = (id) => $(id).checked;
 // channel switches
 const rows = $("ch-rows");
 CHANNELS.forEach((c) => {
-  rows.insertAdjacentHTML("beforeend", `<label class="checks"><input type="checkbox" id="ch-${c}" data-ch="${c}" checked> ${c} up</label>`);
+  rows.insertAdjacentHTML("beforeend", `<label class="checks"><input autocomplete="off" type="checkbox" id="ch-${c}" data-ch="${c}" checked> ${c} up</label>`);
 });
 rows.addEventListener("change", (ev) => {
   const c = ev.target;
@@ -160,3 +160,4 @@ es.addEventListener("status", (ev) => {
 es.addEventListener("state", (ev) => {
   try { onState(JSON.parse(ev.data)); } catch (e) { /* partial line */ }
 });
+window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
