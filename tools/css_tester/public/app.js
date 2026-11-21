@@ -101,7 +101,8 @@ $("t-bad").onclick = () => send({ cmd: "schedule", version: "bad-" + Date.now() 
 function setText(id, text) { const e = $(id); if (e) e.textContent = text; }
 function esc(s) { return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
 const flags = (a) => (a || []).map((v, i) => "P" + i + (v ? "+" : "-")).join(" ") || "-";
-const clock = (t) => new Date(t * 1000).toISOString().slice(11, 19);
+const clock = (t) => { const d = new Date(t * 1000), p = (n, w = 2) => String(n).padStart(w, "0");
+  return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) + "." + p(d.getMilliseconds(), 3); }; // local hh:mm:ss.mmm
 function onState(s) {
   for (const u of s.uplinks || []) if (u.id > lastUplinkId) lastUplinkId = u.id; // for $UPLINK_ID of the messages
   const sup = s.supervision || {}, pm = s.permit || {}, act = s.active || {}, tr = s.trigger || {}, cf = s.confirm || {}, hl = s.health || {}, pl = s.pipeline || {};
