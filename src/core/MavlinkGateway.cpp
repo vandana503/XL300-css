@@ -224,12 +224,13 @@ struct MavlinkGateway::Impl
         return true;
     }
 
-    Bytes ackFrame(Chan c, uint16_t command, uint8_t result, uint8_t targetSys, uint8_t targetComp, uint8_t progress = 255)
+    Bytes ackFrame(Chan c, uint16_t command, uint8_t result, uint8_t targetSys, uint8_t targetComp, uint8_t progress = 255, int32_t resultParam2 = 0)
     {
         mavlink_command_ack_t a{};
         a.command = command;
         a.result = result;
         a.progress = progress; // 255: unknown (only an IN_PROGRESS result carries 0 .. 100)
+        a.result_param2 = resultParam2; // command specific (TBSS command: TbssStateKind + 1, OP-CSS-26), 0 = unused
         a.target_system = targetSys;
         a.target_component = targetComp;
         mavlink_message_t m{};
@@ -397,6 +398,24 @@ struct MavlinkGateway::Impl
         if (cl.target_system != 0 && cl.target_system != g.cfg_.systemId)
             return;
         auto reply = [&](uint8_t result) { rx.replies.push_back(ackFrame(c, cl.command, result, msg.sysid, msg.compid)); };
+        if (cl.command == g.cfg_.tbssCommandId)
+        {
+            // ROC TBSS command (CR-DDS-42, proposal OP-CSS-26): param2 TBSS request 1..8, param3 MBT group 0..4 (DEBALLAST). css hands it to the PCS
+            // (xl300/comms/tbss_request), not to the TMS; the PCS answer comes back as CMD_RESULT. STOP_BALLAST is class P0, the others P1.
+            static const char *names[] = {"BALLAST", "DEBALLAST", "VBT_WATER_IN", "VBT_WATER_OUT", "VBT_NOSE_UP", "VBT_NOSE_DOWN", "STOP_BALLAST", "RESET_TBSS"};
+            const int k = static_cast<int>(std::lround(cl.param2));
+            if (k < 1 || k > 8)
+            {
+                rx.records.push_back("TBSS command with request " + std::to_string(k) + " refused: 1..8 (BALLAST .. RESET_TBSS)");
+                reply(MAV_RESULT_DENIED);
+                return;
+            }
+            json j = {{"cmd", names[k - 1]}};
+            if (k == 2)
+                j["section"] = static_cast<int>(std::lround(cl.param3));
+            rx.uplink.push_back(command(c, msg, cl.command, j, k == 7 ? Prio::P0 : Prio::P1, authenticated));
+            return;
+        }
         switch (cl.command)
         {
         case MAV_CMD_DO_SET_MODE:
@@ -725,6 +744,7 @@ struct MavlinkGateway::Impl
             const uint8_t result = resultOf(word);
             const uint32_t id = j.contains("msg") && j["msg"].is_number() ? j["msg"].get<uint32_t>() : 0;
             const std::string detail = j.value("detail", std::string());
+            const int32_t param2 = j.contains("result_param2") && j["result_param2"].is_number_integer() ? j["result_param2"].get<int32_t>() : 0;
             auto it = pending.find(id);
             if (it != pending.end())
             {
@@ -736,7 +756,7 @@ struct MavlinkGateway::Impl
                     if (j.contains("progress") && j["progress"].is_number())
                         progress = static_cast<uint8_t>(std::max(0.0, std::min(100.0, j["progress"].get<double>())));
                     p.sentMs = g.nowMs_;
-                    d.frames.push_back(ackFrame(c, p.command, result, p.sys, p.comp, progress));
+                    d.frames.push_back(ackFrame(c, p.command, result, p.sys, p.comp, progress, param2));
                     return d;
                 }
                 const Pending done = p;
@@ -751,7 +771,7 @@ struct MavlinkGateway::Impl
                 }
                 if (result != MAV_RESULT_ACCEPTED && !detail.empty())
                     d.note = "command " + j.value("cmd", std::string()) + " (message " + std::to_string(id) + ") " + word + ": " + detail;
-                d.frames.push_back(ackFrame(c, done.command, result, done.sys, done.comp));
+                d.frames.push_back(ackFrame(c, done.command, result, done.sys, done.comp, 255, param2));
             }
             else if (id != 0)
             {

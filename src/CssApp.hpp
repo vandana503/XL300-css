@@ -53,7 +53,9 @@ class CssApp
     Writer<::xl300::comms::ChannelPowerRequestPubSubType> powerWriter_;
     Writer<::xl300::EventPubSubType> eventWriter_;
     Writer<::xl300::SesConfirmationPubSubType> confirmWriter_;
+    Writer<::xl300::comms::TbssRequestPubSubType> tbssWriter_; // ROC TBSS commands to the PCS (CR-DDS-42)
     DataReader *mission_, *recovery_, *sesOverride_, *sesState_, *navState_, *request_, *schedule_, *posture_, *modemRx_, *usblHealth_;
+    DataReader *pcsStatus_, *tbssState_, *pumpState_, *valveState_, *tankState_, *tbssEvent_; // ROC TBSS path (CR-DDS-42)
 
     CssCore core_;
     SimChannels sim_;

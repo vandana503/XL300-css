@@ -12,7 +12,7 @@
       ]
     },
     {
-      "heading": "2. MAVLink ROC link (css_mav_test)",
+      "heading": "2. MAVLink ROC link and the ROC TBSS path (css_mav_test)",
       "source": "tests/results/css_mav_test.log",
       "logs": [
         "css_mav_test.log"

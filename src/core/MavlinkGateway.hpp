@@ -5,9 +5,10 @@
 //
 //   downlink  the application data units of the TMS (JSON reports on xl300/tms/comms_request) -> MAVLink frames
 //               STATUS, ENERGY, PHASE, WAYPOINT -> OVERVIEW_DATA     HEALTH -> HEALTH_STATUS_DATA     PROPULSION -> PROPULSION_STATUS
-//               CMD_RESULT -> COMMAND_ACK (of the ROC command with that uplink message id)
+//               CMD_RESULT -> COMMAND_ACK (of the ROC command with that uplink message id; result_param2 passed on)
 //   uplink    MAVLink frames from the ROC -> JSON commands for the TMS (xl300/comms/uplink), {"cmd": ...}
 //               COMMAND_LONG: DO_SET_MODE, MISSION_START, MISSION_ABORT, REQUEST_ACTION, SHUTDOWN, DROP_WEIGHT; SEMI_AUTO_DATA;
+//               COMMAND_LONG tbss_command_id (50195, proposal OP-CSS-26) -> {"cmd": BALLAST .. RESET_TBSS}: the core hands it to the PCS (TbssRoc);
 //               FILE_TRANSFER_PROTOCOL (mission file upload) -> {"cmd":"MISSION_LOAD","mission":{...}}
 //   local     HEARTBEAT (link liveness: the ROC heartbeat is the end-to-end exchange), SET_MESSAGE_INTERVAL, REQUEST_MESSAGE
 // No sockets and no clock: bytes in, frames out, time as argument. One instance serves all MAVLink channels.

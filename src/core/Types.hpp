@@ -85,6 +85,18 @@ struct MavlinkConfig
     // so the default is P1. WARNING: these are safety actions; ideally they are P0 (never discarded, still allowed in every LoC stage and
     // under an SES override). Set "P0" here once the SD / SAD are changed (see docs/XL300-CSS-RPT-001, change request CR-CSS-01).
     std::string safetyCommandClass = "P1";
+    // ROC TBSS command (CR-DDS-42, DEC-46): COMMAND_LONG with this command id, param2 = TBSS request 1..8, param3 = MBT group 0..4.
+    // The ROC dialect has no TBSS command yet; 50195 is the value proposed to the ROC team (OP-CSS-26).
+    uint16_t tbssCommandId = 50195;
+};
+
+// ROC TBSS telemetry and requests (CR-DDS-42, DEC-46): ROC <-> css <-> PCS -> TBSS, the TMS is not in the path
+struct TbssConfig
+{
+    bool enabled = true;          // translate the ROC TBSS commands and send the TBSS telemetry items
+    double refreshS = 5.0;        // TBSS_STATE / TBSS_PUMPS / TBSS_VALVES / TBSS_TANKS again after this while an operation runs (on a MAVLink channel)
+    double idleRefreshS = 30.0;   // the same while the TBSS is not running an operation
+    double requestExpiryS = 10.0; // TbssRequest.command.expiry_time_us = reception + this (PCS rejects it EXPIRED after)
 };
 
 struct CssConfig
@@ -108,7 +120,7 @@ struct CssConfig
     size_t queueCapacityBytes = 262144;
     // periodic reports of the TMS (payload {"t": <type>}): a newer unit of one of these types replaces an older one of the same type and class that has not
     // been sent yet (no stale telemetry behind a slow or absent channel). Events, command results and acknowledged units are never replaced.
-    std::vector<std::string> replaceTypes = {"STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE"};
+    std::vector<std::string> replaceTypes = {"STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE", "TBSS_STATE", "TBSS_PUMPS", "TBSS_VALVES", "TBSS_TANKS"};
     int reassemblyTimeoutMs = 30000;
     bool p3AnySegment = false;     // true = TMS authorised P3 outside harbour / recovery (SRS-COM-FUN-006)
     Mode initialMode = Mode::Submerged; // mode until a TMS mission context or a PCS recovery status says otherwise (after a start, no state is kept)
@@ -118,6 +130,7 @@ struct CssConfig
     ChannelThresholds thresholds;
     std::array<Link, kChanCount> link{}; // all Unified by default; css.json sets the IP channels to Mavlink
     MavlinkConfig mav;
+    TbssConfig tbss;
     std::map<Chan, ChannelThresholds> channelThresholds;
     std::array<size_t, kChanCount> mtu{};          // maximum packet size per channel (bytes), set by defaults()
     std::array<double, kChanCount> bitrate{};      // nominal data rate bit/s (constraint reported to the pipeline)
@@ -198,6 +211,52 @@ struct RxPacket
     Chan channel = Chan::Satcom;
     Bytes bytes;
 };
+// ---- TBSS (CR-DDS-42): the PCS answer to a ROC TBSS request and the TBSS state for the ROC telemetry
+struct TbssAnswerIn // xl300/pcs/command_status of a request of xl300/comms/tbss_request (issuer COMMS)
+{
+    uint32_t commandId = 0;
+    int state = 0; // CommandState: 0 RECEIVED, 1 ACCEPTED, 2 REJECTED, 3 EXECUTING, 4 COMPLETED, 5 FAILED, 6 TIMED_OUT, 7 CANCELLED, 8 SUPERSEDED, 9 OVERRIDDEN_BY_SES
+    std::string reason;
+    float progress = 0.0f;
+};
+struct TbssStateIn // xl300/tbss/state
+{
+    bool present = false;
+    uint64_t rxTick = 0;
+    int state = 0, subState = 0; // TbssStateKind (0 POWER_ON_RESET .. 11 SES_OVERRIDE), TbssSubState (0 NONE .. 5 PUMPING)
+    uint32_t commandId = 0;
+    int stage = 0, stageCount = 0;
+    std::string reason;
+    double runTimeS = 0.0, runTimeLimitS = 0.0;
+    bool ballastComplete = false, sesDominant = false, outputsHeld = false;
+};
+struct TbssPumpIn // xl300/tbss/pump_state, per pump
+{
+    int state = 4; // PumpStateKind: 0 STOPPED, 1 RUNNING_IN, 2 RUNNING_OUT, 3 FAULT, 4 UNKNOWN
+    double flow = 0.0, current = 0.0;
+    bool powerRequested = false, powered = false, valid = false;
+};
+struct TbssValveIn // xl300/tbss/valve_state, per valve
+{
+    int kind = 0;     // ValveKind (6 = VBT_TWO_POSITION)
+    int position = 4; // ValvePositionKind: 0 CLOSED, 1 OPEN, 2 TRANSIT, 3 FAULT, 4 UNKNOWN, 5 WATER_IN, 6 WATER_OUT
+    int commanded = 4;
+    bool commandedOpen = false, valid = false;
+};
+struct TbssTankIn // xl300/tbss/tank_state, per tank
+{
+    int kind = 0; // 0 MBT, 1 VBT
+    double level = 0.0;
+    int isolation = 0; // 0 NORMAL, 1 ISOLATED, 2 ISOLATION_FAILED
+    bool valid = false;
+};
+struct TbssEventIn // xl300/tbss/event
+{
+    uint32_t eventId = 0;
+    int severity = 0; // Severity: 0 INFO, 1 ADVISORY, 2 DEGRADED, 3 CRITICAL
+    std::string category, code, text;
+    bool active = true;
+};
 
 struct Inputs
 {
@@ -213,6 +272,13 @@ struct Inputs
     std::vector<PostureCmd> postures;  // events
     std::vector<RxPacket> rx;          // events
     std::vector<std::string> rejectedIssuers; // events: command from a party that is not the authorised writer (logged, SRS-COM-FUN-001)
+    // TBSS (CR-DDS-42): answers and events are cleared by the caller after each step, the states are the last samples
+    std::vector<TbssAnswerIn> tbssAnswers;
+    std::vector<TbssEventIn> tbssEvents;
+    TbssStateIn tbss;
+    std::map<int, TbssPumpIn> tbssPumps;   // pump_id
+    std::map<int, TbssValveIn> tbssValves; // valve_id
+    std::map<int, TbssTankIn> tbssTanks;   // tank_id
 };
 
 // ---------------------------------------------------------------- outputs
@@ -279,6 +345,17 @@ struct PowerReqOut
 };
 struct TxOut { Chan channel = Chan::Satcom; Bytes bytes; uint8_t unit = 0; };
 struct UplinkOut { uint32_t messageId = 0; Prio priority = Prio::P1; Chan channel = Chan::Satcom; bool authenticated = true; Bytes payload; };
+// a ROC TBSS command for the PCS on xl300/comms/tbss_request (CR-DDS-42); kind: TbssRequestKind 0 BALLAST .. 7 RESET
+struct TbssRequestOut
+{
+    uint32_t commandId = 0; // the uplink message id: PCS answers with it on xl300/pcs/command_status
+    int kind = 0;
+    int section = 0;        // DEBALLAST: MBT group 0..4 (0 = all)
+    Chan channel = Chan::Wifi;
+    bool authenticated = false;
+    Prio priority = Prio::P1;
+    uint64_t expiryUs = 0;
+};
 struct EventOut { int severity = 0; std::string category, code, text; bool active = true; }; // severity 0 info, 1 warning, 2 critical
 struct ConfirmOut
 {
@@ -319,6 +396,7 @@ struct Outputs
     std::vector<PowerReqOut> powerRequests;
     std::vector<TxOut> tx;
     std::vector<UplinkOut> uplink;
+    std::vector<TbssRequestOut> tbssRequests;
     std::vector<EventOut> events;
     ConfirmOut confirm;
     HealthOut health;

@@ -17,7 +17,14 @@
  "reassembly_timeout_ms": 30000,
  "queue_capacity_bytes": 262144,
  "p3_any_segment": false,
- "replace_types": ["STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE"],
+ "replace_types": ["STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE", "TBSS_STATE", "TBSS_PUMPS", "TBSS_VALVES", "TBSS_TANKS"],
+ "tbss": {
+  "_comment": "ROC TBSS commands and TBSS telemetry (CR-DDS-42, DEC-46): the ROC commands BALLAST, DEBALLAST, VBT_WATER_IN, VBT_WATER_OUT, VBT_NOSE_UP, VBT_NOSE_DOWN, STOP_BALLAST and RESET_TBSS go to the PCS on xl300/comms/tbss_request, not to the TMS; the PCS answer (xl300/pcs/command_status) goes back to the ROC as COMMAND_ACK. css sends TBSS_STATE, TBSS_PUMPS, TBSS_VALVES, TBSS_TANKS and TBSS_EVENT to the ROC (docs/TMS_PAYLOADS.md 9). enabled: false refuses the commands (UNSUPPORTED) and sends no TBSS telemetry. refresh_s / idle_refresh_s: telemetry again after this while an operation runs / while idle (0 = only on change); request_expiry_s: TbssRequest.command.expiry_time_us = reception + this (0 = none).",
+  "enabled": true,
+  "refresh_s": 5,
+  "idle_refresh_s": 30,
+  "request_expiry_s": 10
+ },
  "initial_mode": "submerged",
  "ethernet_bypass": false,
  "node_id": 1,
@@ -175,7 +182,7 @@
   }
  },
  "mavlink": {
-  "_comment": "MAVLink ROC link (SRS-COM-IF-010). enabled: false turns every MAVLink media off (no socket, no MAVLink traffic). Each MAVLink media with backend mavlink needs an entry in links. system_id / component_id: the vehicle; roc_system_id: 0 accepts any sender. vehicle_type 12 = submarine. heartbeat_period_s: link heartbeat; link_timeout_s: no ROC heartbeat for this long is a failed exchange; command_timeout_s: no TMS answer to a ROC command gives COMMAND_ACK FAILED. authentication: signing (MAVLink 2 signature with the shared key, default), trusted (unsigned frames accepted on a controlled cable) or none (never authenticated, the TMS ignores the commands). signing_key_hex: 64 hex characters, normally empty here and given in CSS_MAVLINK_KEY. unknown_as_nan: telemetry without a value is NaN (false: 0). mission_dir: mission files received by FTP. uplink_unit_bytes: largest command / mission unit for the TMS (contract bound 4096). safety_command_class: class of the ROC commands ABORT, SHUTDOWN and DROP_WEIGHT towards the TMS, P1 (default, as UMS-SD-003 6.5 lists abort / return under P1) or P0. WARNING: these are safety actions and ideally P0 (never discarded, allowed in every LoC stage and under an SES override); change to P0 when the SD / SAD allow it (change request CR-CSS-01).",
+  "_comment": "MAVLink ROC link (SRS-COM-IF-010). enabled: false turns every MAVLink media off (no socket, no MAVLink traffic). Each MAVLink media with backend mavlink needs an entry in links. system_id / component_id: the vehicle; roc_system_id: 0 accepts any sender. vehicle_type 12 = submarine. heartbeat_period_s: link heartbeat; link_timeout_s: no ROC heartbeat for this long is a failed exchange; command_timeout_s: no TMS answer to a ROC command gives COMMAND_ACK FAILED. authentication: signing (MAVLink 2 signature with the shared key, default), trusted (unsigned frames accepted on a controlled cable) or none (never authenticated, the TMS ignores the commands). signing_key_hex: 64 hex characters, normally empty here and given in CSS_MAVLINK_KEY. unknown_as_nan: telemetry without a value is NaN (false: 0). mission_dir: mission files received by FTP. uplink_unit_bytes: largest command / mission unit for the TMS (contract bound 4096). safety_command_class: class of the ROC commands ABORT, SHUTDOWN and DROP_WEIGHT towards the TMS, P1 (default, as UMS-SD-003 6.5 lists abort / return under P1) or P0. WARNING: these are safety actions and ideally P0 (never discarded, allowed in every LoC stage and under an SES override); change to P0 when the SD / SAD allow it (change request CR-CSS-01). tbss_command_id: MAV_CMD of the ROC TBSS command (COMMAND_LONG, param2 = request 1 BALLAST .. 8 RESET_TBSS, param3 = MBT group 0..4); the ROC dialect has no TBSS command yet, 50195 is the value proposed to the ROC team (OP-CSS-26).",
   "enabled": true,
   "system_id": 1,
   "component_id": 1,
@@ -192,6 +199,7 @@
   "max_mission_bytes": 8388608,
   "uplink_unit_bytes": 4096,
   "safety_command_class": "P1",
+  "tbss_command_id": 50195,
   "links": {
    "_comment": "One entry per MAVLink media with backend mavlink. platform: ip:port this node binds (an address of this node, or 0.0.0.0). roc: ip:port of the ROC on that path, or auto with learn_peer. learn_peer: true answers the source of the last datagram received instead of the fixed roc address (keep false with a fixed ROC). A link that cannot bind is logged and retried every 5 s.",
    "WIFI": {
