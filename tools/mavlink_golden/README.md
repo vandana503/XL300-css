@@ -14,7 +14,7 @@ Run (pymavlink needs `pip install pymavlink lxml`):
 
 ```bash
 python tools/mavlink_golden/gen_golden.py <folder with XL300.xml, common.xml, minimal.xml>
-docker run -d --rm --name css-pym --network host -v "<css>:/src:ro" -v "<css>/tests/results:/out" -v "<css>/tools/mavlink_golden:/scr:ro" ghcr.io/lnt-pes-ums/xl300-sdk:3.10.1-1 bash /scr/css_for_external_roc.sh
+docker run -d --rm --name css-pym --network host -v "<css>:/src:ro" -v "<css>/tests/results:/out" -v "<css>/tools/mavlink_golden:/scr:ro" ghcr.io/lnt-pes-ums/xl300-sdk:3.12.0-1 bash /scr/css_for_external_roc.sh
 python tools/mavlink_golden/roc_pymavlink.py <folder with the XML> 127.0.0.1:14245 127.0.0.1:14234 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f 16
 ```
 

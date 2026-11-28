@@ -513,6 +513,80 @@ int main()
         check(!a.core.replaceTypes.empty() && b.core.replaceTypes.size() == 1 && refused("{\"replace_types\": [\"\"]}") && refused("{\"replace_types\": [1]}"), "TC-CSS-M-69",
               "replace_types: a list of report types; an empty or non-text entry is refused at load");
     }
+    // TC-CSS-M-70 ROC TBSS path (CR-DDS-42): TbssRequest out, PCS answer and TBSS state in
+    {
+        TbssRequestOut r;
+        r.commandId = 41;
+        r.kind = 1; // DEBALLAST
+        r.section = 3;
+        r.channel = Chan::RfMesh;
+        r.authenticated = true;
+        r.priority = Prio::P1;
+        r.expiryUs = 123456789;
+        const auto q = toTbssRequest(r);
+        TbssRequestOut stop = r;
+        stop.kind = 6;
+        stop.priority = Prio::P0;
+        const auto qs = toTbssRequest(stop);
+        check(q.command().command_id() == 41 && q.command().issuer() == x::Party::PARTY_COMMS && q.command().expiry_time_us() == 123456789 &&
+                  q.kind() == x::comms::TbssRequestKind::TBSS_REQUEST_KIND_DEBALLAST && q.section_id() == 3 && q.channel() == x::comms::ChannelId::CHANNEL_ID_RF_MESH && q.authenticated() &&
+                  q.priority() == x::MessagePriority::MESSAGE_PRIORITY_P1 && qs.kind() == x::comms::TbssRequestKind::TBSS_REQUEST_KIND_STOP &&
+                  qs.priority() == x::MessagePriority::MESSAGE_PRIORITY_P0,
+              "TC-CSS-M-70", "xl300/comms/tbss_request: command id, issuer COMMS, expiry, kind, MBT group, channel, authenticated, class (STOP P0)");
+        Inputs in;
+        x::CommandStatus st;
+        st.command_id(41);
+        st.issuer(x::Party::PARTY_COMMS);
+        st.command_topic("xl300/comms/tbss_request");
+        st.state(x::CommandState::COMMAND_STATE_EXECUTING);
+        st.reason("stage 1");
+        x::CommandStatus other = st;
+        other.issuer(x::Party::PARTY_TMS);
+        other.command_topic("xl300/tms/operational_request");
+        const bool a = applyTbssAnswer(st, in), b = applyTbssAnswer(other, in);
+        check(a && !b && in.tbssAnswers.size() == 1 && in.tbssAnswers[0].commandId == 41 && in.tbssAnswers[0].state == 3 && in.tbssAnswers[0].reason == "stage 1", "TC-CSS-M-71",
+              "xl300/pcs/command_status: only the answers to xl300/comms/tbss_request (issuer COMMS) are taken, with state and reason");
+        x::tbss::TbssState ts;
+        ts.state(x::tbss::TbssStateKind::TBSS_STATE_KIND_VBT_NOSE_DOWN);
+        ts.sub_state(x::tbss::TbssSubState::TBSS_SUB_STATE_PUMPING);
+        ts.stage(0);
+        ts.reason("");
+        ts.run_time_s(4.5);
+        ts.ballast_complete(true);
+        applyTbssState(ts, 777, in);
+        x::tbss::PumpState ps;
+        ps.pump_id(2);
+        ps.state(x::tbss::PumpStateKind::PUMP_STATE_KIND_RUNNING_OUT);
+        ps.powered(true);
+        ps.validity(x::Validity::VALIDITY_VALID);
+        applyPumpState(ps, in);
+        x::tbss::ValveState vs;
+        vs.valve_id(6);
+        vs.kind(x::tbss::ValveKind::VALVE_KIND_VBT_TWO_POSITION);
+        vs.position(x::tbss::ValvePositionKind::VALVE_POSITION_KIND_WATER_OUT);
+        vs.commanded_position(x::tbss::ValvePositionKind::VALVE_POSITION_KIND_WATER_OUT);
+        applyValveState(vs, in);
+        x::tbss::TankState tk;
+        tk.tank_id(4);
+        tk.kind(x::tbss::TankKind::TANK_KIND_VBT);
+        tk.level(55.0);
+        tk.isolation(x::tbss::IsolationStateKind::ISOLATION_STATE_KIND_ISOLATED);
+        applyTankState(tk, in);
+        x::Event ev;
+        ev.severity(x::Severity::SEVERITY_CRITICAL);
+        ev.code("TB-FAULT");
+        applyTbssEvent(ev, in);
+        check(in.tbss.present && in.tbss.rxTick == 777 && in.tbss.state == 9 && in.tbss.subState == 5 && in.tbss.ballastComplete && in.tbssPumps.at(2).state == 2 && in.tbssPumps.at(2).powered &&
+                  in.tbssPumps.at(2).valid && in.tbssValves.at(6).kind == 6 && in.tbssValves.at(6).position == 6 && in.tbssTanks.at(4).kind == 1 && in.tbssTanks.at(4).isolation == 1 &&
+                  in.tbssEvents.size() == 1 && in.tbssEvents[0].severity == 3,
+              "TC-CSS-M-72", "xl300/tbss/state, pump_state, valve_state, tank_state and event map to the core (enum order of contract 3.12.0)");
+        const AppConfig def = loadConfig(CSS_CONFIG_PATH);
+        const AppConfig off = parseConfig("{\"tbss\": {\"enabled\": false, \"refresh_s\": 2}, \"mavlink\": {\"tbss_command_id\": 50300}}");
+        check(def.core.tbss.enabled && def.core.mav.tbssCommandId == 50195 && !off.core.tbss.enabled && off.core.tbss.refreshS == 2.0 && off.core.mav.tbssCommandId == 50300 &&
+                  refused("{\"mavlink\": {\"tbss_command_id\": 50193}}") && refused("{\"tbss\": {\"refresh_s\": -1}}") &&
+                  std::find(def.core.replaceTypes.begin(), def.core.replaceTypes.end(), "TBSS_STATE") != def.core.replaceTypes.end(),
+              "TC-CSS-M-73", "tbss section and mavlink.tbss_command_id load; a command id the gateway already handles (DROP_WEIGHT) or a negative refresh is refused");
+    }
     // TC-CSS-M-62..67 the media / sim / mavlink layout: the shipped file loads, a disabled medium, the switches sim.enabled and mavlink.enabled, the older layout
     {
         const AppConfig shipped = loadConfig(CSS_SHIPPED_PATH);

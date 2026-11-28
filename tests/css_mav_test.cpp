@@ -5,6 +5,7 @@
 #include "mavlink_golden.hpp"
 #include "CssCore.hpp"
 #include "MavlinkGateway.hpp"
+#include "TbssRoc.hpp"
 #include "common/mavlink.h"
 
 #include <cmath>
@@ -813,12 +814,266 @@ void coreTests()
     }
 }
 
+
+// ---------------------------------------------------------------- ROC TBSS commands and telemetry (TC-CSS-T-nn, CR-DDS-42, DEC-46)
+json unitJson(const TbssRoc::Unit &u) { return json::parse(u.json); }
+std::vector<json> ofType(const std::vector<TbssRoc::Unit> &units, const std::string &t)
+{
+    std::vector<json> out;
+    for (const auto &u : units)
+    {
+        const json j = unitJson(u);
+        if (j.value("t", std::string()) == t)
+            out.push_back(j);
+    }
+    return out;
+}
+Bytes txt(const std::string &s) { return Bytes(s.begin(), s.end()); }
+
+void tbssTests()
+{
+    // TC-CSS-T-01 the gateway decodes the ROC TBSS command (COMMAND_LONG 50195, param2 request 1..8, param3 MBT group)
+    {
+        MavlinkGateway gw(baseCfg());
+        Roc roc;
+        gw.setTime(1000, 1000000);
+        const auto a = gw.receive(Chan::Wifi, roc.command(50195, 0, 2, 3));
+        const auto b = gw.receive(Chan::Wifi, roc.command(50195, 0, 7));
+        const auto c = gw.receive(Chan::Wifi, roc.command(50195, 0, 9));
+        bool names = true;
+        const char *expect[] = {"BALLAST", "DEBALLAST", "VBT_WATER_IN", "VBT_WATER_OUT", "VBT_NOSE_UP", "VBT_NOSE_DOWN", "STOP_BALLAST", "RESET_TBSS"};
+        for (int k = 1; k <= 8; ++k)
+        {
+            const auto r = gw.receive(Chan::Wifi, roc.command(50195, 0, static_cast<float>(k)));
+            names = names && r.uplink.size() == 1 && json::parse(r.uplink[0].text)["cmd"] == expect[k - 1] && r.uplink[0].priority == (k == 7 ? Prio::P0 : Prio::P1);
+        }
+        const json ja = json::parse(a.uplink.at(0).text);
+        check(ja["cmd"] == "DEBALLAST" && ja["section"] == 3 && a.uplink[0].priority == Prio::P1 && a.uplink[0].authenticated && names, "TC-CSS-T-01",
+              "TBSS command 50195: request 1..8 gives BALLAST .. RESET_TBSS, DEBALLAST carries the MBT group, class P1");
+        check(b.uplink.size() == 1 && b.uplink[0].priority == Prio::P0 && json::parse(b.uplink[0].text)["cmd"] == "STOP_BALLAST", "TC-CSS-T-02", "STOP_BALLAST is class P0 (CR-CSS-01 context)");
+        auto m = roc.parseAll(c.replies);
+        check(c.uplink.empty() && m.size() == 1 && ackOf(m[0]).command == 50195 && ackOf(m[0]).result == MAV_RESULT_DENIED, "TC-CSS-T-03",
+              "an unknown TBSS request (9) is refused with COMMAND_ACK DENIED, nothing goes on");
+    }
+    // TC-CSS-T-04 JSON command -> TbssRequest (payload schema 9.1, also from a unified packet)
+    {
+        CssConfig cfg;
+        TbssRoc t(cfg);
+        bool all = true;
+        const char *names[] = {"BALLAST", "DEBALLAST", "VBT_WATER_IN", "VBT_WATER_OUT", "VBT_NOSE_UP", "VBT_NOSE_DOWN", "STOP_BALLAST", "RESET_TBSS"};
+        for (int k = 0; k < 8; ++k)
+        {
+            const auto p = t.fromRoc(10u + k, true, Chan::RfMesh, true, txt(json{{"cmd", names[k]}, {"section", 2}}.dump()), 1000, 5000000);
+            all = all && p.tbss && p.forward && p.request.kind == k && p.request.commandId == 10u + k && p.request.channel == Chan::RfMesh && p.request.authenticated &&
+                  p.request.priority == (k == 6 ? Prio::P0 : Prio::P1) && p.request.section == (k == 1 ? 2 : 0) && p.request.expiryUs == 5000000 + 10000000;
+        }
+        check(all, "TC-CSS-T-04", "every ROC TBSS command becomes a TbssRequest: kind, command id = uplink id, section only for DEBALLAST, channel, authenticated, class, expiry");
+        const auto u = t.fromRoc(77, false, Chan::Satcom, false, txt(R"({"cmd":"VBT_NOSE_UP"})"), 1000, 0);
+        const auto n = t.fromRoc(78, true, Chan::Wifi, true, txt(R"({"cmd":"SET_MODE","mode":"MANUAL"})"), 1000, 0);
+        check(u.tbss && u.forward && u.request.commandId >= 0xA0000001u && !u.request.authenticated && !n.tbss, "TC-CSS-T-05",
+              "a TBSS command from a unified packet gets its own request id; any other ROC command is not a TBSS command (it goes to the TMS)");
+        const auto bad = t.fromRoc(79, true, Chan::Wifi, true, txt(R"({"cmd":"DEBALLAST","section":5})"), 1000, 0);
+        std::vector<TbssRoc::Unit> units;
+        std::vector<std::string> rec;
+        Inputs in;
+        in.nowMs = 1100;
+        t.step(in, true, units, rec);
+        const auto res = ofType(units, "CMD_RESULT");
+        check(bad.tbss && !bad.forward && res.size() == 1 && res[0]["msg"] == 79 && res[0]["result"] == "REFUSED", "TC-CSS-T-06",
+              "DEBALLAST with an MBT group outside 0..4 is refused by css (CMD_RESULT REFUSED), no request");
+    }
+    // TC-CSS-T-07 PCS answers -> CMD_RESULT
+    {
+        CssConfig cfg;
+        TbssRoc t(cfg);
+        Inputs in;
+        in.nowMs = 1000;
+        in.tbss = {true, 1000, 4, 1, 0, 2, 4, "", 3.0, 0.0, false, false, false}; // MBT_BALLAST stage 2 of 4
+        for (uint32_t id : {1u, 2u, 3u, 4u})
+            t.fromRoc(id, true, Chan::Wifi, true, txt(R"({"cmd":"BALLAST"})"), 1000, 0);
+        std::vector<TbssRoc::Unit> units;
+        std::vector<std::string> rec;
+        in.tbssAnswers = {{1, 1, "forwarded to the TBSS as command 7", 0}, {2, 2, "NOT_PERMITTED: TBSS commands only in OM-13 (standby) or in emergency mode", 0},
+                          {3, 4, "", 100}, {4, 9, "SES override", 0}};
+        t.step(in, true, units, rec);
+        const auto r = ofType(units, "CMD_RESULT");
+        bool ok = r.size() == 4;
+        if (ok)
+            ok = r[0]["msg"] == 1 && r[0]["result"] == "IN_PROGRESS" && r[0]["progress"] == 25 && r[0]["result_param2"] == 5 && r[0]["cmd"] == "BALLAST" && r[1]["result"] == "REFUSED" &&
+                 r[1]["detail"].get<std::string>().find("NOT_PERMITTED") == 0 && r[2]["result"] == "COMPLETED" && r[3]["result"] == "FAILED" &&
+                 r[3]["detail"].get<std::string>().find("OVERRIDDEN_BY_SES") == 0;
+        check(ok && t.openCommands() == 1, "TC-CSS-T-07",
+              "PCS ACCEPTED -> IN_PROGRESS (progress of the stage, result_param2 = TBSS state + 1), REJECTED -> REFUSED with the reason, COMPLETED final, OVERRIDDEN_BY_SES -> FAILED");
+        // keep-alive while the operation runs, then the final answer
+        units.clear();
+        in.tbssAnswers.clear();
+        in.nowMs = 3100; // command time-out 10 s: an IN_PROGRESS on each change of the TBSS state and every 5 s
+        in.tbss.rxTick = 3100;
+        in.tbss.stage = 3;
+        t.step(in, true, units, rec);
+        const auto k1 = ofType(units, "CMD_RESULT");
+        units.clear();
+        in.nowMs = 8200;
+        in.tbss.rxTick = 8200;
+        t.step(in, true, units, rec);
+        const auto k2 = ofType(units, "CMD_RESULT");
+        units.clear();
+        in.nowMs = 8300;
+        in.tbss.rxTick = 8300;
+        in.tbssAnswers = {{1, 4, "", 100}};
+        t.step(in, true, units, rec);
+        const auto k3 = ofType(units, "CMD_RESULT");
+        check(k1.size() == 1 && k1[0]["result"] == "IN_PROGRESS" && k1[0]["progress"] == 50 && k2.size() == 1 && k2[0]["result"] == "IN_PROGRESS" && k3.size() == 1 &&
+                  k3[0]["result"] == "COMPLETED" && t.openCommands() == 0,
+              "TC-CSS-T-08", "while the TBSS runs the operation an IN_PROGRESS follows a change of the stage and every half command time-out; COMPLETED closes it");
+    }
+    // TC-CSS-T-09 telemetry on a MAVLink channel
+    {
+        CssConfig cfg;
+        TbssRoc t(cfg);
+        Inputs in;
+        in.nowMs = 1000;
+        in.nowUs = 7000000;
+        in.tbss = {true, 1000, 6, 5, 9, 0, 0, "", 12.34, 60.0, false, false, false}; // VBT_WATER_IN, PUMPING
+        in.tbssPumps[1] = {1, 20.5, 3.2, true, true, true};
+        in.tbssPumps[2] = {1, 19.0, 3.1, true, true, true};
+        in.tbssValves[5] = {6, 5, 5, true, true};
+        in.tbssTanks[3] = {1, 42.26, 0, true};
+        in.tbssEvents = {{11, 3, "fault", "TB-PUMP-1", "pump 1 not switched", true}, {12, 0, "transition", "TB-STATE", "VBT_WATER_IN", true}};
+        std::vector<TbssRoc::Unit> u1, u2, u3;
+        std::vector<std::string> rec;
+        t.step(in, true, u1, rec);
+        const auto st = ofType(u1, "TBSS_STATE");
+        const auto pu = ofType(u1, "TBSS_PUMPS");
+        const auto va = ofType(u1, "TBSS_VALVES");
+        const auto ta = ofType(u1, "TBSS_TANKS");
+        const auto ev = ofType(u1, "TBSS_EVENT");
+        bool ok = st.size() == 1 && pu.size() == 1 && va.size() == 1 && ta.size() == 1 && ev.size() == 2;
+        if (ok)
+            ok = st[0]["state"] == "VBT_WATER_IN" && st[0]["sub_state"] == "PUMPING" && st[0]["run_time_s"] == 12.3 && st[0]["progress_pct"] == 20 && st[0]["ballast_complete"] == false &&
+                 st[0]["time_us"] == 7000000 && pu[0]["pumps"].size() == 2 && pu[0]["pumps"][0]["state"] == "RUNNING_IN" && pu[0]["pumps"][0]["powered"] == true &&
+                 va[0]["valves"][0]["position"] == "WATER_IN" && ta[0]["tanks"][0]["level"] == 42.3 && ta[0]["tanks"][0]["kind"] == "VBT" && ev[0]["severity"] == "CRITICAL" &&
+                 ev[0]["code"] == "TB-PUMP-1";
+        bool classes = true;
+        for (const auto &u : u1)
+        {
+            const json j = unitJson(u);
+            const std::string ty = j["t"];
+            const Prio want = ty == "TBSS_STATE" ? Prio::P1 : ty == "TBSS_EVENT" ? (j["severity"] == "CRITICAL" ? Prio::P1 : Prio::P2) : Prio::P2;
+            classes = classes && u.priority == want;
+        }
+        check(ok && classes, "TC-CSS-T-09", "Wi-Fi / RF mesh: TBSS_STATE (P1), TBSS_PUMPS, TBSS_VALVES, TBSS_TANKS (P2) and every TBSS_EVENT (P1 from DEGRADED, else P2)");
+        in.tbssEvents.clear();
+        in.nowMs = 2000;
+        in.tbss.rxTick = 2000;
+        in.tbss.runTimeS = 13.3;
+        in.tbssTanks[3].level = 45.0;
+        t.step(in, true, u2, rec); // only the run time and a level changed: nothing before the refresh
+        in.nowMs = 6100;
+        in.tbss.rxTick = 6100;
+        t.step(in, true, u3, rec); // refresh after 5 s while running
+        check(u2.empty() && ofType(u3, "TBSS_STATE").size() == 1 && ofType(u3, "TBSS_TANKS").size() == 1 && ofType(u3, "TBSS_TANKS")[0]["tanks"][0]["level"] == 45.0, "TC-CSS-T-10",
+              "no repetition without a change before refresh_s; the refresh sends the state and the tank levels again");
+    }
+    // TC-CSS-T-11 slow channel: TBSS_STATE on a change of the state only, events from DEGRADED, no pumps / valves / tanks
+    {
+        CssConfig cfg;
+        TbssRoc t(cfg);
+        Inputs in;
+        in.nowMs = 1000;
+        in.tbss = {true, 1000, 4, 1, 9, 1, 4, "", 1.0, 0.0, false, false, false};
+        in.tbssPumps[1] = {0, 0, 0, false, false, true};
+        in.tbssEvents = {{1, 1, "transition", "TB-ADV", "advisory", true}, {2, 2, "fault", "TB-HELD", "stage held", true}};
+        std::vector<TbssRoc::Unit> a, b, c;
+        std::vector<std::string> rec;
+        t.step(in, false, a, rec);
+        in.tbssEvents.clear();
+        in.nowMs = 40000;
+        in.tbss.rxTick = 40000;
+        in.tbss.stage = 2; // a new stage only
+        t.step(in, false, b, rec);
+        in.nowMs = 41000;
+        in.tbss.rxTick = 41000;
+        in.tbss.state = 2; // IDLE
+        in.tbss.ballastComplete = true;
+        t.step(in, false, c, rec);
+        check(a.size() == 2 && ofType(a, "TBSS_STATE").size() == 1 && ofType(a, "TBSS_EVENT").size() == 1 && ofType(a, "TBSS_EVENT")[0]["code"] == "TB-HELD" && b.empty() &&
+                  ofType(c, "TBSS_STATE").size() == 1 && ofType(c, "TBSS_STATE")[0]["ballast_complete"] == true,
+              "TC-CSS-T-11", "SATCOM / cellular / acoustic: TBSS_STATE on a change of the state or ballast_complete only, TBSS_EVENT from DEGRADED, no pumps, valves or tanks, no refresh");
+    }
+    // TC-CSS-T-12 disabled and stale
+    {
+        CssConfig cfg;
+        cfg.tbss.enabled = false;
+        TbssRoc t(cfg);
+        Inputs in;
+        in.nowMs = 1000;
+        in.tbss = {true, 1000, 2, 0, 0, 0, 0, "", 0, 0, false, false, false};
+        const auto p = t.fromRoc(5, true, Chan::Wifi, true, txt(R"({"cmd":"RESET_TBSS"})"), 1000, 0);
+        std::vector<TbssRoc::Unit> a;
+        std::vector<std::string> rec;
+        t.step(in, true, a, rec);
+        CssConfig on;
+        TbssRoc s(on);
+        std::vector<TbssRoc::Unit> b;
+        in.nowMs = 9000; // the last sample is 8 s old
+        s.step(in, true, b, rec);
+        check(p.tbss && !p.forward && a.size() == 1 && ofType(a, "CMD_RESULT").size() == 1 && ofType(a, "CMD_RESULT")[0]["result"] == "UNSUPPORTED" && b.empty(), "TC-CSS-T-12",
+              "tbss.enabled false: the command is answered UNSUPPORTED, no telemetry; a stale xl300/tbss/state sends no TBSS_STATE");
+    }
+    // TC-CSS-T-13 the core: ROC TBSS command on Wi-Fi -> xl300/comms/tbss_request (not to the TMS), PCS answer -> COMMAND_ACK
+    {
+        MRig r;
+        r.seconds(3);
+        r.inject(r.roc.command(50195, 0, 5)); // VBT_NOSE_UP
+        r.tick();
+        std::vector<TbssRequestOut> reqs = r.o.tbssRequests;
+        const bool toPcs = reqs.size() == 1 && reqs[0].kind == 4 && reqs[0].channel == Chan::Wifi && reqs[0].authenticated && r.uplink.empty();
+        const uint32_t id = toPcs ? reqs[0].commandId : 0;
+        r.in.tbss = {true, r.t, 8, 4, 3, 0, 0, "", 1.0, 40.0, false, false, false}; // VBT_NOSE_UP running
+        r.in.tbssAnswers = {{id, 1, "forwarded", 0}};
+        const size_t before = r.sent.size();
+        r.tick();
+        r.in.tbssAnswers.clear();
+        r.tick(3);
+        bool inProgress = false;
+        for (size_t i = before; i < r.sent.size(); ++i)
+            if (r.sent[i].msgid == MAVLINK_MSG_ID_COMMAND_ACK)
+            {
+                const auto a = ackOf(r.sent[i]);
+                inProgress = inProgress || (a.command == 50195 && a.result == MAV_RESULT_IN_PROGRESS && a.result_param2 == 9 && a.progress == 2);
+            }
+        check(toPcs && inProgress, "TC-CSS-T-13",
+              "Wi-Fi: VBT_NOSE_UP goes to the PCS (xl300/comms/tbss_request), not to the TMS; PCS ACCEPTED comes back as COMMAND_ACK IN_PROGRESS with the TBSS state");
+        for (int k = 0; k < 60; ++k) // 6 s, more than the command time-out of the rig (4 s); the TBSS state keeps coming
+        {
+            r.in.tbss.rxTick = r.t;
+            r.in.tbss.runTimeS += 0.1;
+            r.tick();
+        }
+        bool failed = false;
+        for (const auto &m : r.sent)
+            failed = failed || (m.msgid == MAVLINK_MSG_ID_COMMAND_ACK && ackOf(m).command == 50195 && ackOf(m).result == MAV_RESULT_FAILED);
+        const size_t mark = r.sent.size();
+        r.in.tbssAnswers = {{id, 4, "", 100}};
+        r.in.tbss.rxTick = r.t;
+        r.tick();
+        r.in.tbssAnswers.clear();
+        r.tick(3);
+        bool done = false;
+        for (size_t i = mark; i < r.sent.size(); ++i)
+            done = done || (r.sent[i].msgid == MAVLINK_MSG_ID_COMMAND_ACK && ackOf(r.sent[i]).command == 50195 && ackOf(r.sent[i]).result == MAV_RESULT_ACCEPTED);
+        check(!failed && done, "TC-CSS-T-14", "a VBT operation longer than the command time-out stays open (IN_PROGRESS keep-alive), COMPLETED gives COMMAND_ACK ACCEPTED");
+    }
+}
+
 } // namespace
 
 int main()
 {
     gatewayTests();
     coreTests();
+    tbssTests();
     std::printf("checks=%d failures=%d\n", gChecks, gFailures);
     return gFailures;
 }

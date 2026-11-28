@@ -15,7 +15,7 @@ param(
   [string]$Mission = "",
   [string]$LogLevel = "",
   [string]$Key = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-  [string]$Image = "ghcr.io/lnt-pes-ums/xl300-sdk:3.10.1-1"
+  [string]$Image = "ghcr.io/lnt-pes-ums/xl300-sdk:3.12.0-1"
 )
 $css = (Resolve-Path (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "..\..")).Path
 $ws = (Resolve-Path (Join-Path $css "..")).Path

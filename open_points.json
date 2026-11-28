@@ -178,6 +178,27 @@
       "effect": "The mode chip of css_tester shows the segment next to the mode; the debug log shows the segment received",
       "owner": "Systems Engineering / DDS contract owner",
       "priority": ""
+    },
+    {
+      "id": "OP-CSS-26",
+      "item": "**ROC dialect has no TBSS command or TBSS message** (CR-DDS-42, DEC-46): the ROC commands BALLAST, DEBALLAST, VBT_WATER_IN / OUT, VBT_NOSE_UP / DOWN, STOP_BALLAST, RESET_TBSS and the TBSS state, pumps, valves, tanks and alerts have no MAV_CMD and no message in `common.xml` / `XL300.xml`. Proposal for the ROC team: MAV_CMD_TBSS_REQUEST = 50195 (COMMAND_LONG: param1 time_unix_usec, param2 request 1 BALLAST .. 8 RESET_TBSS, param3 MBT group 0..4), COMMAND_ACK.result_param2 = TbssStateKind + 1, a message TBSS_STATUS and an alert message (with OP-CSS-13). The ROC GUI buttons and displays follow from SRS-001-CR04 2.3",
+      "effect": "css decodes COMMAND_LONG with `mavlink.tbss_command_id` (50195), answers with COMMAND_ACK (IN_PROGRESS with progress and the TBSS state in result_param2, then the final result); the items TBSS_STATE, TBSS_PUMPS, TBSS_VALVES, TBSS_TANKS, TBSS_EVENT are built (docs/TMS_PAYLOADS.md 12) but not sent on a MAVLink channel until the message exists",
+      "owner": "ROC software owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-27",
+      "item": "**Contract subscriber lists of the ROC TBSS path** (3.12.0): CR-DDS-42 names comms as subscriber of `xl300/tbss/state` and `xl300/tbss/event` and the PCS answer on `xl300/pcs/command_status`; the model lists comms only on `xl300/tbss/state`. css also reads `xl300/tbss/event`, `pump_state`, `valve_state`, `tank_state` and `xl300/pcs/command_status`",
+      "effect": "No effect on the wire (DDS does not enforce the lists); the contract documents, the viewers and the DLS / QoS reviews do not show comms as a reader of these topics until the model is updated (next contract revision)",
+      "owner": "DDS contract owner",
+      "priority": ""
+    },
+    {
+      "id": "OP-CSS-28",
+      "item": "**TBSS on slow links** (decision 26 Nov 2026: SATCOM, acoustic / USBL are a css / TMS / PCS matter): css translates a TBSS JSON command that arrives in a unified packet the same way (PCS gates it), and on a slow channel sends TBSS_STATE only on a change of state, ballast_complete or ses_dominant and TBSS_EVENT from DEGRADED (no pumps, valves, tanks, no refresh). Whether the TMS should send TBSS items on the narrow channels instead (NC_*), and whether the commands should be refused on the slow links, is to be confirmed",
+      "effect": "`src/core/TbssRoc.cpp` (rich = MAVLink channel active); TC-CSS-T-05, T-11",
+      "owner": "Systems Engineering / TMS owner / PCS owner",
+      "priority": ""
     }
   ],
   "discuss": [],
