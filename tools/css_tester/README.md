@@ -59,13 +59,6 @@ The TMS model answers like the real TMS: an unauthenticated command is refused (
 
 **TMS message to the ROC** (card on the page): choose a message type from the list and press *Send once* or *Start* (repeats every N s; "vary" moves position and depth and lowers the state of charge). Each type is one file in `tools/css_tester/messages/` (`STATUS.json`, `HEALTH.json`, `CMD_RESULT.json`, `ALARM.json`, `NC_POS.json`, ...) with `class` (P0..P3), `acknowledged` and the `report` (the JSON payload), so the class follows the message type and nothing is typed. The file is read again at every send: edit it on disk (or in the text area for a single change) and send. Placeholders in a file: `$NOW_US` and `$NOW_S` (the time of sending), `$UPLINK_ID` (the id of the newest ROC command, for a `CMD_RESULT`). To add a message type, add a file. The report goes on `xl300/tms/comms_request` like a real TMS report; css sends it to the ROC only on the active channel and only if the permit allows its class (P2/P3 are not sent under an override or after LoC-T1). Command: `{"cmd":"tms","report":{...},"priority":2,"ack":false}`.
 
-## Web page
-
-- Nothing is kept in the browser: no localStorage, sessionStorage, cookies or IndexedDB. Every control follows the state the tester reports.
-- Every response (page, script, API and event stream) is sent with `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`, `Pragma: no-cache` and `Expires: 0`. A page restored from the back/forward cache reloads.
-- Form fields have `autocomplete="off"`. Numeric headings are right-aligned like their values.
-- Event and command lists show the local receipt time as `hh:mm:ss.mmm`. This is when the tester received the message, not when the sub-system raised it.
-
 ## Limits
 - One stimulus source per topic: do not run the tester next to another TMS, PC or SES emulation on the same domain.
 - An unauthenticated assertion cannot be sent from the tester (the writer is always `ses_a`); it is covered by the unit tests.

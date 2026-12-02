@@ -58,7 +58,7 @@ This document describes every key of `config/css.json`: what it does, the values
 | `reassembly_timeout_ms` | `30000` | `30000` | integer, ms | Unified packet pipeline: an incomplete message is dropped after this time. |
 | `queue_capacity_bytes` | `262144` | `262144` | integer, 4096 or more | Unified packet pipeline: size of the send queue. |
 | `p3_any_segment` | `false` | `false` | `true` or `false` | `true` lets priority 3 traffic go outside harbour and recovery (TMS authorisation, SRS-COM-FUN-006). |
-| `replace_types` | `["STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE", "TBSS_STATE", "TBSS_PUMPS", "TBSS_VALVES", "TBSS_TANKS"]` | list of report types (text, 1 to 24 characters) | Periodic report types of the TMS (payload `{"t": ...}`). A newer unit of one of these types replaces an older one of the same type and class that has not been sent yet, so no stale telemetry waits behind a slow or absent channel. Events, command results and acknowledged units are never replaced. An empty list switches the replacement off. |
+| `replace_types` | `["STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE"]` | list of report types (text, 1 to 24 characters) | Periodic report types of the TMS (payload `{"t": ...}`). A newer unit of one of these types replaces an older one of the same type and class that has not been sent yet, so no stale telemetry waits behind a slow or absent channel. Events, command results and acknowledged units are never replaced. An empty list switches the replacement off. |
 | `initial_mode` | `"submerged"` | `"submerged"` | `harbour` · `surface_transit` · `submerged` · `covert` · `popup` · `recovery` | Mode until a TMS mission context or a PCS recovery status says otherwise. After a start no state is kept. Any other value: the loader throws. |
 | `ethernet_bypass` | `false` | `false` | `true` or `false` | `true` sends the physical Ethernet port in plaintext. Only for a controlled interface (SRS-COM-SEC-003). |
 | `node_id` | `1` | `1` | integer, 0 to 255 | Source address of the unified packet. |
@@ -208,7 +208,6 @@ The MAVLink link to the ROC (SRS-COM-IF-010).
 | `max_mission_bytes` | `8388608` | `8388608` | integer, bytes | Largest mission file. |
 | `uplink_unit_bytes` | `4096` | `4096` | integer, 256 to 4096 | Largest command or mission unit passed to the TMS (contract bound 4096). Other values: the loader throws. |
 | `safety_command_class` | `"P1"` | `"P0"`, `"P1"` | Class of the ROC commands `ABORT`, `SHUTDOWN` and `DROP_WEIGHT` towards the TMS. `P1` follows UMS-SD-003 6.5 (abort / return commands are C2). **Warning:** these are safety actions and ideally `P0` (never discarded, allowed in every LoC stage and under an SES override); set `P0` when the SD and SAD allow it (change request CR-CSS-01). Code default `P1`. |
-| `tbss_command_id` | `50195` | `50195` | integer, 1 to 65535, not a MAV_CMD the gateway already handles (176, 300, 301, 511, 512, 50182, 50190, 50193) | MAV_CMD of the ROC TBSS command (`COMMAND_LONG`: param2 = request 1 BALLAST, 2 DEBALLAST, 3 VBT_WATER_IN, 4 VBT_WATER_OUT, 5 VBT_NOSE_UP, 6 VBT_NOSE_DOWN, 7 STOP_BALLAST, 8 RESET_TBSS; param3 = MBT group 0..4 for DEBALLAST). The ROC dialect has no TBSS command yet; 50195 is the value proposed to the ROC team (OP-CSS-26). |
 | `links` | see below | none | object | One entry per MAVLink medium with backend `mavlink`. |
 
 ### 8.1 `links`
@@ -260,19 +259,6 @@ One line per item, prefixed `RX` (css received it) or `TX` (css sent it):
 | `TX comms/message_delivery`, `power_request`, `event` | delivery states, channel power requests, events |
 
 The frames of the unified channels are logged as `unified packet, N bytes`.
-
-## 8a. `tbss`
-
-ROC TBSS commands and TBSS telemetry (CR-DDS-42, DEC-46; `docs/TMS_PAYLOADS.md` section 12). The ROC commands go to the PCS on `xl300/comms/tbss_request`, not to the TMS; the PCS answer on `xl300/pcs/command_status` goes back to the ROC.
-
-| Key | Delivered value | Code default | Options | Function |
-|---|---|---|---|---|
-| `enabled` | `true` | `true` | `true` or `false` | `false`: every ROC TBSS command is answered UNSUPPORTED and no TBSS telemetry is sent. |
-| `refresh_s` | `5` | `5.0` | number, 0 or more (0 = only on change) | TBSS_STATE (and pumps, valves, tanks) again after this while the TBSS runs an operation, on a MAVLink channel. |
-| `idle_refresh_s` | `30` | `30.0` | number, 0 or more (0 = only on change) | The same while the TBSS is not running an operation. |
-| `request_expiry_s` | `10` | `10.0` | number, 0 to 600 (0 = no expiry) | `TbssRequest.command.expiry_time_us` = reception + this; the PCS rejects a later request as EXPIRED. |
-
-The class of the commands is fixed: STOP_BALLAST P0, the others P1. On a slow channel (SATCOM, cellular, acoustic) only state changes and alerts from DEGRADED are sent (OP-CSS-28).
 
 ## 9. Quick check
 

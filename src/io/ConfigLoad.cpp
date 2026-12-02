@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <arpa/inet.h>
+#include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <netinet/in.h>
 #include <nlohmann/json.hpp>
@@ -304,16 +306,6 @@ AppConfig fromJson(const json &j)
             c.acousticSlots.push_back({use, s.value("duration_ms", 0u)});
         }
     }
-    if (j.contains("tbss")) // ROC TBSS commands to the PCS and TBSS telemetry for the ROC (CR-DDS-42)
-    {
-        const json &t = j["tbss"];
-        c.tbss.enabled = t.value("enabled", c.tbss.enabled);
-        c.tbss.refreshS = t.value("refresh_s", c.tbss.refreshS);
-        c.tbss.idleRefreshS = t.value("idle_refresh_s", c.tbss.idleRefreshS);
-        c.tbss.requestExpiryS = t.value("request_expiry_s", c.tbss.requestExpiryS);
-        if (c.tbss.refreshS < 0 || c.tbss.idleRefreshS < 0 || c.tbss.requestExpiryS < 0 || c.tbss.requestExpiryS > 600)
-            throw std::runtime_error("tbss: refresh_s and idle_refresh_s >= 0 (0 = only on change), request_expiry_s 0 .. 600 (0 = no expiry)");
-    }
     if (j.contains("mavlink"))
     {
         const json &m = j["mavlink"];
@@ -335,13 +327,6 @@ AppConfig fromJson(const json &j)
         mc.safetyCommandClass = m.value("safety_command_class", mc.safetyCommandClass);
         if (mc.safetyCommandClass != "P0" && mc.safetyCommandClass != "P1")
             throw std::runtime_error("mavlink.safety_command_class must be P0 or P1");
-        const int tbssCmd = m.value("tbss_command_id", static_cast<int>(mc.tbssCommandId));
-        for (int used : {176, 300, 301, 511, 512, 50182, 50190, 50193}) // DO_SET_MODE, MISSION_START / ABORT, SET_MESSAGE_INTERVAL, REQUEST_MESSAGE, REQUEST_ACTION, SHUTDOWN, DROP_WEIGHT
-            if (tbssCmd == used)
-                throw std::runtime_error("mavlink.tbss_command_id " + std::to_string(tbssCmd) + " is a MAV_CMD the gateway already handles");
-        if (tbssCmd < 1 || tbssCmd > 65535)
-            throw std::runtime_error("mavlink.tbss_command_id must be 1 .. 65535 (MAV_CMD)");
-        mc.tbssCommandId = static_cast<uint16_t>(tbssCmd);
         if (m.contains("channels"))
             for (const json &n : m["channels"])
                 c.link[static_cast<size_t>(chanOf(n.get<std::string>()))] = Link::Mavlink;
@@ -406,6 +391,20 @@ AppConfig fromJson(const json &j)
         }
         if (dc.backend != "sim" && dc.backend != "none")
             throw std::runtime_error("drivers.backend must be sim or none");
+    }
+
+    if (j.contains("platform_sim"))
+        a.platform = PlatformSimConfig::fromJson(j["platform_sim"]);
+    if (const char *env = std::getenv("CSS_PLATFORM_SIM")) // 1 / 0 (true, on, yes / false, off, no) overrides platform_sim.enabled
+    {
+        std::string v = env;
+        std::transform(v.begin(), v.end(), v.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (v == "1" || v == "true" || v == "on" || v == "yes")
+            a.platform.enabled = true;
+        else if (v == "0" || v == "false" || v == "off" || v == "no")
+            a.platform.enabled = false;
+        else if (!v.empty())
+            throw std::runtime_error("CSS_PLATFORM_SIM must be 1 or 0");
     }
 
     bool anyMavlink = false;

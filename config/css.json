@@ -1,222 +1,313 @@
 {
- "_comment": "css configuration (Communication Subsystem). Every key beginning with _ is a comment and is ignored. XL300_NODE, XL300_NODE_AGENT, XL300_ROLE_SOURCE, CSS_LATCH_FILE, CSS_MISSION_DIR and CSS_MAVLINK_KEY override node, node_agent, role_source, latch_file, mavlink.mission_dir and mavlink.signing_key_hex. See README.md (assumptions AS-CSS-nn) and OPEN_POINTS.md. Sections: media (every communication channel: enabled, protocol, backend), sim (all simulated media), mavlink (all MAVLink media).",
- "_node": "node: instance name of this replica (css_a, css_b or css_c); node_agent / role_source: where the ACTIVE / STANDBY role comes from (node_agent, or fixed_active on a bench). latch_file: non-volatile store of the SES override latch (SRS-COM-SAF-012).",
- "_cycle": "control_period_ms: cycle of the core (one step per cycle). *_stale_ms: a source older than this is stale (mission context and channel metrics are published at 1 Hz, the SES at 10 Hz). startup_grace_ms: missing sources are not faults during this window after start. reassembly_timeout_ms / queue_capacity_bytes: unified packet pipeline.",
- "_options": "p3_any_segment: true lets P3 traffic go outside harbour and recovery (TMS authorisation). ethernet_bypass: true sends the physical Ethernet port in plaintext (controlled interface only, SRS-COM-SEC-003). node_id / roc_id: source and destination of the unified packet. acoustic_address: remote modem address of the acoustic frames. replace_types: periodic report types of the TMS (payload {\"t\": ...}); a newer unit of one of these types replaces an older one of the same type and class that has not been sent yet, so no stale telemetry waits behind a slow or absent channel. Events, command results and acknowledged units are never replaced.",
- "config_version": "0.1.0",
- "node": "css_a",
- "node_agent": "node_agent_a",
- "role_source": "node_agent",
- "log_level": "info",
- "latch_file": "config/override_latch.json",
- "control_period_ms": 100,
- "context_stale_ms": 3500,
- "channel_stale_ms": 3500,
- "ses_stale_ms": 2000,
- "startup_grace_ms": 10000,
- "reassembly_timeout_ms": 30000,
- "queue_capacity_bytes": 262144,
- "p3_any_segment": false,
- "replace_types": ["STATUS", "ENERGY", "HEALTH", "PROPULSION", "POS", "NC_POS", "NC_STATE", "TBSS_STATE", "TBSS_PUMPS", "TBSS_VALVES", "TBSS_TANKS"],
- "tbss": {
-  "_comment": "ROC TBSS commands and TBSS telemetry (CR-DDS-42, DEC-46): the ROC commands BALLAST, DEBALLAST, VBT_WATER_IN, VBT_WATER_OUT, VBT_NOSE_UP, VBT_NOSE_DOWN, STOP_BALLAST and RESET_TBSS go to the PCS on xl300/comms/tbss_request, not to the TMS; the PCS answer (xl300/pcs/command_status) goes back to the ROC as COMMAND_ACK. css sends TBSS_STATE, TBSS_PUMPS, TBSS_VALVES, TBSS_TANKS and TBSS_EVENT to the ROC (docs/TMS_PAYLOADS.md 9). enabled: false refuses the commands (UNSUPPORTED) and sends no TBSS telemetry. refresh_s / idle_refresh_s: telemetry again after this while an operation runs / while idle (0 = only on change); request_expiry_s: TbssRequest.command.expiry_time_us = reception + this (0 = none).",
-  "enabled": true,
-  "refresh_s": 5,
-  "idle_refresh_s": 30,
-  "request_expiry_s": 10
- },
- "initial_mode": "harbour",
- "ethernet_bypass": false,
- "node_id": 1,
- "roc_id": 100,
- "acoustic_address": 0,
- "timers": {
-  "t_hb_s": 300,
-  "t_ack_s": 30,
-  "n_retry": 3,
-  "t_fb_s": 120,
-  "t_loc_1_s": 1800,
-  "t_loc_2_s": 7200,
-  "t_safe_loiter_s": 1800,
-  "t_emergency_repeat_s": 30,
-  "t_activation_s": 30,
-  "t_ses_response_s": 10,
-  "t_stable_s": 60,
-  "n_recovery": 3,
-  "reestablish_interval_s": 60,
-  "_comment": "LoC timing parameters in seconds (SAD Table 4). The TMS replaces the first group at mission load (xl300/tms/comms_schedule). t_hb_s: heartbeat period; t_ack_s: acknowledgement wait per attempt; n_retry: retries per message; t_fb_s: fallback timeout; t_loc_1_s / t_loc_2_s: LOC-T1 / LOC-T2; t_safe_loiter_s: safe loiter after LOC-T2 (the PC reports its end). Second group: t_emergency_repeat_s: repeat of the emergency message; t_activation_s: a channel not confirmed in this time is failed; t_ses_response_s: LOC_T3_TRIGGER not acknowledged; t_stable_s / n_recovery: recovery after n consecutive exchanges over this time; reestablish_interval_s: probe interval in LOC-T2 / T3."
- },
- "thresholds": {
-  "degraded_quality": 0.4,
-  "unavailable_quality": 0.1,
-  "max_latency_ms": 5000,
-  "degraded_loss_pct": 20,
-  "unavailable_loss_pct": 80,
-  "_comment": "Channel classification: quality below unavailable_quality or loss above unavailable_loss_pct is UNAVAILABLE; below degraded_quality, latency above max_latency_ms or loss above degraded_loss_pct is DEGRADED. Per channel overrides go in channel_thresholds."
- },
- "policy": {
-  "harbour": [
-   "WIFI",
-   "RF_MESH",
-   "ETHERNET"
+  "_comment": "css configuration (Communication Subsystem). Every key beginning with _ is a comment and is ignored. XL300_NODE, XL300_NODE_AGENT, XL300_ROLE_SOURCE, CSS_LATCH_FILE, CSS_MISSION_DIR and CSS_MAVLINK_KEY override node, node_agent, role_source, latch_file, mavlink.mission_dir and mavlink.signing_key_hex. See README.md (assumptions AS-CSS-nn) and OPEN_POINTS.md. Sections: media (every communication channel: enabled, protocol, backend), sim (all simulated media), mavlink (all MAVLink media).",
+  "_node": "node: instance name of this replica (css_a, css_b or css_c); node_agent / role_source: where the ACTIVE / STANDBY role comes from (node_agent, or fixed_active on a bench). latch_file: non-volatile store of the SES override latch (SRS-COM-SAF-012).",
+  "_cycle": "control_period_ms: cycle of the core (one step per cycle). *_stale_ms: a source older than this is stale (mission context and channel metrics are published at 1 Hz, the SES at 10 Hz). startup_grace_ms: missing sources are not faults during this window after start. reassembly_timeout_ms / queue_capacity_bytes: unified packet pipeline.",
+  "_options": "p3_any_segment: true lets P3 traffic go outside harbour and recovery (TMS authorisation). ethernet_bypass: true sends the physical Ethernet port in plaintext (controlled interface only, SRS-COM-SEC-003). node_id / roc_id: source and destination of the unified packet. acoustic_address: remote modem address of the acoustic frames. replace_types: periodic report types of the TMS (payload {\"t\": ...}); a newer unit of one of these types replaces an older one of the same type and class that has not been sent yet, so no stale telemetry waits behind a slow or absent channel. Events, command results and acknowledged units are never replaced.",
+  "config_version": "0.1.0",
+  "node": "css_a",
+  "node_agent": "node_agent_a",
+  "role_source": "node_agent",
+  "log_level": "info",
+  "latch_file": "config/override_latch.json",
+  "control_period_ms": 100,
+  "context_stale_ms": 3500,
+  "channel_stale_ms": 3500,
+  "ses_stale_ms": 2000,
+  "startup_grace_ms": 10000,
+  "reassembly_timeout_ms": 30000,
+  "queue_capacity_bytes": 262144,
+  "p3_any_segment": false,
+  "replace_types": [
+    "STATUS",
+    "ENERGY",
+    "HEALTH",
+    "PROPULSION",
+    "TBSS",
+    "POS",
+    "NC_POS",
+    "NC_STATE",
+    "FIN_ANGLE",
+    "HYDRAULIC_STATUS",
+    "SUPPLY_PRESSURE",
+    "RETURN_PRESSURE"
   ],
-  "surface_transit": [
-   "SATCOM",
-   "RF_MESH"
-  ],
-  "submerged": [
-   "ACOUSTIC_1",
-   "ACOUSTIC_2"
-  ],
-  "covert": [],
-  "popup": [
-   "SATCOM"
-  ],
-  "recovery": [
-   "SATCOM",
-   "RF_MESH",
-   "WIFI",
-   "CELLULAR_4G"
-  ],
-  "_comment": "Channel usage policy per mission mode (SAD Table 2): channels in order of preference. A channel that is disabled in media is skipped. harbour: segments OM_1 and OM_13; surface_transit: OM_2; submerged: the others; covert: discretion COVERT (silent); popup: OM_9 or a window from the PC; recovery: OM_10 and after an override release."
- },
- "emergency_set": {
-  "surfaced": [
-   "SATCOM",
-   "RF_MESH",
-   "CELLULAR_4G",
-   "WIFI"
-  ],
-  "submerged": [
-   "ACOUSTIC_1",
-   "ACOUSTIC_2"
-  ],
-  "_comment": "Emergency channel set under an SES override (SAD 6.3), checked and activated in this order. surfaced is chosen when the PC reports the vehicle surfaced. A disabled channel is skipped."
- },
- "emergency_hold_s": {
-  "SATCOM": 30,
-  "RF_MESH": 30,
-  "CELLULAR_4G": 30,
-  "WIFI": 30,
-  "ETHERNET": 30,
-  "ACOUSTIC_1": 30,
-  "ACOUSTIC_2": 30,
-  "_comment": "Per channel, seconds (0 .. 3600). Under an SES override a channel is activated only after it has been usable for this long, and lost only after it has been unusable for this long. Channels not listed use 30 s."
- },
- "mtu": {
-  "SATCOM": 256,
-  "RF_MESH": 1400,
-  "WIFI": 1400,
-  "CELLULAR_4G": 1400,
-  "ETHERNET": 1400,
-  "ACOUSTIC_1": 900,
-  "ACOUSTIC_2": 900,
-  "_comment": "Maximum packet size per channel in bytes. An acoustic channel must not exceed 1024 (AcousticTxFrame payload). Not used on a MAVLink channel."
- },
- "acoustic_slots": [
-  {
-   "use": "POSITIONING",
-   "duration_ms": 2000
+  "initial_mode": "harbour",
+  "ethernet_bypass": false,
+  "node_id": 1,
+  "roc_id": 100,
+  "acoustic_address": 0,
+  "timers": {
+    "t_hb_s": 300,
+    "t_ack_s": 30,
+    "n_retry": 3,
+    "t_fb_s": 120,
+    "t_loc_1_s": 1800,
+    "t_loc_2_s": 7200,
+    "t_safe_loiter_s": 1800,
+    "t_emergency_repeat_s": 30,
+    "t_activation_s": 30,
+    "t_ses_response_s": 10,
+    "t_stable_s": 60,
+    "n_recovery": 3,
+    "reestablish_interval_s": 60,
+    "_comment": "LoC timing parameters in seconds (SAD Table 4). The TMS replaces the first group at mission load (xl300/tms/comms_schedule). t_hb_s: heartbeat period; t_ack_s: acknowledgement wait per attempt; n_retry: retries per message; t_fb_s: fallback timeout; t_loc_1_s / t_loc_2_s: LOC-T1 / LOC-T2; t_safe_loiter_s: safe loiter after LOC-T2 (the PC reports its end). Second group: t_emergency_repeat_s: repeat of the emergency message; t_activation_s: a channel not confirmed in this time is failed; t_ses_response_s: LOC_T3_TRIGGER not acknowledged; t_stable_s / n_recovery: recovery after n consecutive exchanges over this time; reestablish_interval_s: probe interval in LOC-T2 / T3."
   },
-  {
-   "use": "MESSAGING",
-   "duration_ms": 2000
+  "thresholds": {
+    "degraded_quality": 0.4,
+    "unavailable_quality": 0.1,
+    "max_latency_ms": 5000,
+    "degraded_loss_pct": 20,
+    "unavailable_loss_pct": 80,
+    "_comment": "Channel classification: quality below unavailable_quality or loss above unavailable_loss_pct is UNAVAILABLE; below degraded_quality, latency above max_latency_ms or loss above degraded_loss_pct is DEGRADED. Per channel overrides go in channel_thresholds."
   },
-  {
-   "use": "IDLE",
-   "duration_ms": 1000
+  "policy": {
+    "harbour": [
+      "WIFI",
+      "RF_MESH",
+      "ETHERNET"
+    ],
+    "surface_transit": [
+      "SATCOM",
+      "RF_MESH"
+    ],
+    "submerged": [
+      "ACOUSTIC_1",
+      "ACOUSTIC_2"
+    ],
+    "covert": [],
+    "popup": [
+      "SATCOM"
+    ],
+    "recovery": [
+      "SATCOM",
+      "RF_MESH",
+      "WIFI",
+      "CELLULAR_4G"
+    ],
+    "_comment": "Channel usage policy per mission mode (SAD Table 2): channels in order of preference. A channel that is disabled in media is skipped. harbour: segments OM_1 and OM_13; surface_transit: OM_2; submerged: the others; covert: discretion COVERT (silent); popup: OM_9 or a window from the PC; recovery: OM_10 and after an override release."
+  },
+  "emergency_set": {
+    "surfaced": [
+      "SATCOM",
+      "RF_MESH",
+      "CELLULAR_4G",
+      "WIFI"
+    ],
+    "submerged": [
+      "ACOUSTIC_1",
+      "ACOUSTIC_2"
+    ],
+    "_comment": "Emergency channel set under an SES override (SAD 6.3), checked and activated in this order. surfaced is chosen when the PC reports the vehicle surfaced. A disabled channel is skipped."
+  },
+  "emergency_hold_s": {
+    "SATCOM": 30,
+    "RF_MESH": 30,
+    "CELLULAR_4G": 30,
+    "WIFI": 30,
+    "ETHERNET": 30,
+    "ACOUSTIC_1": 30,
+    "ACOUSTIC_2": 30,
+    "_comment": "Per channel, seconds (0 .. 3600). Under an SES override a channel is activated only after it has been usable for this long, and lost only after it has been unusable for this long. Channels not listed use 30 s."
+  },
+  "mtu": {
+    "SATCOM": 256,
+    "RF_MESH": 1400,
+    "WIFI": 1400,
+    "CELLULAR_4G": 1400,
+    "ETHERNET": 1400,
+    "ACOUSTIC_1": 900,
+    "ACOUSTIC_2": 900,
+    "_comment": "Maximum packet size per channel in bytes. An acoustic channel must not exceed 1024 (AcousticTxFrame payload). Not used on a MAVLink channel."
+  },
+  "acoustic_slots": [
+    {
+      "use": "POSITIONING",
+      "duration_ms": 2000
+    },
+    {
+      "use": "MESSAGING",
+      "duration_ms": 2000
+    },
+    {
+      "use": "IDLE",
+      "duration_ms": 1000
+    }
+  ],
+  "platform_sim": {
+    "_comment": "The platform around css simulated INSIDE css, so css runs without tools/css_tester (bench, SIL, ROC integration). It plays the TMS (mission context, STATUS / HEALTH / PROPULSION reports that become OVERVIEW_DATA, HEALTH_STATUS_DATA and PROPULSION_STATUS, and the CMD_RESULT of every ROC command that becomes COMMAND_ACK), the trim and ballast system (MBT / VBT commands move the tanks, the state goes to the ROC as TBSS_DATA), the SES (not asserted), the PC recovery status and the navigation. enabled: false by default; CSS_PLATFORM_SIM=1 / 0 overrides it. Do not run css_tester at the same time (both would feed the same inputs); css_tester is unchanged and stays the tool for the DDS bus. Unlisted keys keep their defaults, see docs/PLATFORM_SIM.md.",
+    "enabled": false,
+    "segment": 13,
+    "comm_expected": true,
+    "discretion": "OPEN",
+    "position": {
+      "lat": 13.2,
+      "lon": 80.3,
+      "valid": true
+    },
+    "control_mode": "STANDBY",
+    "report_period_ms": 1000,
+    "feeds": {
+      "mission": true,
+      "recovery": true,
+      "ses": true,
+      "nav": true,
+      "status": true,
+      "health": true,
+      "tbss": true,
+      "hss": true
+    },
+    "tms": {
+      "answers": true,
+      "refuse": []
+    },
+    "ses_auto": false,
+    "pcs_auto": true,
+    "tbss": {
+      "mbt_flow_lps": 12.0,
+      "vbt_flow_lps": 3.0,
+      "initial_mbt_l": 0,
+      "initial_vbt_l": [
+        57,
+        42
+      ],
+      "hpa_available": true,
+      "pump_available": true
+    },
+    "hss": {
+      "fin_angle": {
+        "fin_commanded_cdeg": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "fin_feedback_cdeg": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "hydraulic_status": {
+        "vp2_valve_open": 0,
+        "vp1_valve_open": 0,
+        "hpu_state": [
+          1,
+          2
+        ],
+        "mast_state": [
+          1,
+          2,
+          1
+        ],
+        "sump_level_pct": 78,
+        "water_ingress": 1
+      },
+      "supply_pressure": {
+        "press_abs_hpa": 76000.0,
+        "press_diff_hpa": 0.0,
+        "temperature_cdeg": 2000
+      },
+      "return_pressure": {
+        "press_abs_hpa": 12000.0,
+        "press_diff_hpa": 0.0,
+        "temperature_cdeg": 2000
+      }
+    }
+  },
+  "media": {
+    "_comment": "Every communication channel. enabled: false switches the channel off completely: no driver, no metrics, no power request, no transmission, no link. protocol: unified (the CSS packet format) or mavlink (MAVLink 2 to the ROC); a mavlink channel needs mavlink.enabled. backend: sim (simulated, needs sim.enabled), mavlink (real UDP link, needs mavlink.enabled and an entry in mavlink.links), usbl (acoustic adaptor, acoustic channels only), none (no driver, UNKNOWN).",
+    "SATCOM": {
+      "enabled": true,
+      "protocol": "unified",
+      "backend": "sim"
+    },
+    "RF_MESH": {
+      "enabled": false,
+      "protocol": "mavlink",
+      "backend": "mavlink"
+    },
+    "WIFI": {
+      "enabled": true,
+      "protocol": "mavlink",
+      "backend": "mavlink"
+    },
+    "ETHERNET": {
+      "enabled": false,
+      "protocol": "mavlink",
+      "backend": "mavlink"
+    },
+    "CELLULAR_4G": {
+      "enabled": false,
+      "protocol": "unified",
+      "backend": "none"
+    },
+    "ACOUSTIC_1": {
+      "enabled": true,
+      "protocol": "unified",
+      "backend": "usbl"
+    },
+    "ACOUSTIC_2": {
+      "enabled": true,
+      "protocol": "unified",
+      "backend": "usbl"
+    }
+  },
+  "sim": {
+    "_comment": "Simulated media (backend sim). enabled: false turns every simulated media off (no media may use backend sim). control_file: re-read every second, lets css_tester switch media and the simulated ROC. roc_answers / roc_ack: whether the simulated ROC answers heartbeats and acknowledgements (per media overrides in media_settings). media_settings: initial state of each simulated media, up / quality / latency_ms / loss_pct; a media not listed is up.",
+    "enabled": true,
+    "control_file": "/tmp/css_sim.json",
+    "roc_answers": true,
+    "roc_ack": true,
+    "media_settings": {
+      "SATCOM": {
+        "up": true,
+        "quality": 0.9
+      },
+      "CELLULAR_4G": {
+        "up": true
+      }
+    }
+  },
+  "mavlink": {
+    "_comment": "MAVLink ROC link (SRS-COM-IF-010). enabled: false turns every MAVLink media off (no socket, no MAVLink traffic). Each MAVLink media with backend mavlink needs an entry in links. system_id / component_id: the vehicle; roc_system_id: 0 accepts any sender. vehicle_type 12 = submarine. heartbeat_period_s: link heartbeat; link_timeout_s: no ROC heartbeat for this long is a failed exchange; command_timeout_s: no TMS answer to a ROC command gives COMMAND_ACK FAILED. authentication: signing (MAVLink 2 signature with the shared key, default), trusted (unsigned frames accepted on a controlled cable) or none (never authenticated, the TMS ignores the commands). signing_key_hex: 64 hex characters, normally empty here and given in CSS_MAVLINK_KEY. unknown_as_nan: telemetry without a value is NaN (false: 0). mission_dir: mission files received by FTP. uplink_unit_bytes: largest command / mission unit for the TMS (contract bound 4096). safety_command_class: class of the ROC commands ABORT, SHUTDOWN and DROP_WEIGHT towards the TMS, P1 (default, as UMS-SD-003 6.5 lists abort / return under P1) or P0. WARNING: these are safety actions and ideally P0 (never discarded, allowed in every LoC stage and under an SES override); change to P0 when the SD / SAD allow it (change request CR-CSS-01).",
+    "enabled": true,
+    "system_id": 1,
+    "component_id": 1,
+    "roc_system_id": 0,
+    "vehicle_type": 12,
+    "heartbeat_period_s": 1,
+    "link_timeout_s": 5,
+    "command_timeout_s": 10,
+    "authentication": "trusted",
+    "signing_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "roc_heartbeat_is_exchange": true,
+    "unknown_as_nan": true,
+    "mission_dir": "/var/lib/xl300/css/missions",
+    "max_mission_bytes": 8388608,
+    "uplink_unit_bytes": 4096,
+    "safety_command_class": "P1",
+    "links": {
+      "_comment": "One entry per MAVLink media with backend mavlink. platform: ip:port this node binds (an address of this node, or 0.0.0.0). roc: ip:port of the ROC on that path, or auto with learn_peer. learn_peer: true answers the source of the last datagram received instead of the fixed roc address (keep false with a fixed ROC). A link that cannot bind is logged and retried every 5 s.",
+      "WIFI": {
+        "platform": "192.168.0.10:1245",
+        "roc": "192.168.0.30:1234",
+        "learn_peer": false
+      },
+      "ETHERNET": {
+        "platform": "192.168.1.10:1245",
+        "roc": "192.168.1.30:1234",
+        "learn_peer": false
+      },
+      "RF_MESH": {
+        "platform": "192.168.2.10:1245",
+        "roc": "192.168.2.30:1234",
+        "learn_peer": false
+      }
+    }
   }
- ],
- "media": {
-  "_comment": "Every communication channel. enabled: false switches the channel off completely: no driver, no metrics, no power request, no transmission, no link. protocol: unified (the CSS packet format) or mavlink (MAVLink 2 to the ROC); a mavlink channel needs mavlink.enabled. backend: sim (simulated, needs sim.enabled), mavlink (real UDP link, needs mavlink.enabled and an entry in mavlink.links), usbl (acoustic adaptor, acoustic channels only), none (no driver, UNKNOWN).",
-  "SATCOM": {
-   "enabled": true,
-   "protocol": "unified",
-   "backend": "sim"
-  },
-  "RF_MESH": {
-   "enabled": false,
-   "protocol": "mavlink",
-   "backend": "mavlink"
-  },
-  "WIFI": {
-   "enabled": true,
-   "protocol": "mavlink",
-   "backend": "mavlink"
-  },
-  "ETHERNET": {
-   "enabled": false,
-   "protocol": "mavlink",
-   "backend": "mavlink"
-  },
-  "CELLULAR_4G": {
-   "enabled": false,
-   "protocol": "unified",
-   "backend": "none"
-  },
-  "ACOUSTIC_1": {
-   "enabled": true,
-   "protocol": "unified",
-   "backend": "usbl"
-  },
-  "ACOUSTIC_2": {
-   "enabled": true,
-   "protocol": "unified",
-   "backend": "usbl"
-  }
- },
- "sim": {
-  "_comment": "Simulated media (backend sim). enabled: false turns every simulated media off (no media may use backend sim). control_file: re-read every second, lets css_tester switch media and the simulated ROC. roc_answers / roc_ack: whether the simulated ROC answers heartbeats and acknowledgements (per media overrides in media_settings). media_settings: initial state of each simulated media, up / quality / latency_ms / loss_pct; a media not listed is up.",
-  "enabled": true,
-  "control_file": "/tmp/css_sim.json",
-  "roc_answers": true,
-  "roc_ack": true,
-  "media_settings": {
-   "SATCOM": {
-    "up": true,
-    "quality": 0.9
-   },
-   "CELLULAR_4G": {
-    "up": true
-   }
-  }
- },
- "mavlink": {
-  "_comment": "MAVLink ROC link (SRS-COM-IF-010). enabled: false turns every MAVLink media off (no socket, no MAVLink traffic). Each MAVLink media with backend mavlink needs an entry in links. system_id / component_id: the vehicle; roc_system_id: 0 accepts any sender. vehicle_type 12 = submarine. heartbeat_period_s: link heartbeat; link_timeout_s: no ROC heartbeat for this long is a failed exchange; command_timeout_s: no TMS answer to a ROC command gives COMMAND_ACK FAILED. authentication: signing (MAVLink 2 signature with the shared key, default), trusted (unsigned frames accepted on a controlled cable) or none (never authenticated, the TMS ignores the commands). signing_key_hex: 64 hex characters, normally empty here and given in CSS_MAVLINK_KEY. unknown_as_nan: telemetry without a value is NaN (false: 0). mission_dir: mission files received by FTP. uplink_unit_bytes: largest command / mission unit for the TMS (contract bound 4096). safety_command_class: class of the ROC commands ABORT, SHUTDOWN and DROP_WEIGHT towards the TMS, P1 (default, as UMS-SD-003 6.5 lists abort / return under P1) or P0. WARNING: these are safety actions and ideally P0 (never discarded, allowed in every LoC stage and under an SES override); change to P0 when the SD / SAD allow it (change request CR-CSS-01). tbss_command_id: MAV_CMD of the ROC TBSS command (COMMAND_LONG, param2 = request 1 BALLAST .. 8 RESET_TBSS, param3 = MBT group 0..4); the ROC dialect has no TBSS command yet, 50195 is the value proposed to the ROC team (OP-CSS-26).",
-  "enabled": true,
-  "system_id": 1,
-  "component_id": 1,
-  "roc_system_id": 0,
-  "vehicle_type": 12,
-  "heartbeat_period_s": 1,
-  "link_timeout_s": 5,
-  "command_timeout_s": 10,
-  "authentication": "trusted",
-  "signing_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-  "roc_heartbeat_is_exchange": true,
-  "unknown_as_nan": true,
-  "mission_dir": "/var/lib/xl300/css/missions",
-  "max_mission_bytes": 8388608,
-  "uplink_unit_bytes": 4096,
-  "safety_command_class": "P1",
-  "tbss_command_id": 50195,
-  "links": {
-   "_comment": "One entry per MAVLink media with backend mavlink. platform: ip:port this node binds (an address of this node, or 0.0.0.0). roc: ip:port of the ROC on that path, or auto with learn_peer. learn_peer: true answers the source of the last datagram received instead of the fixed roc address (keep false with a fixed ROC). A link that cannot bind is logged and retried every 5 s.",
-   "WIFI": {
-    "platform": "192.168.0.10:1245",
-    "roc": "192.168.0.30:1234",
-    "learn_peer": false
-   },
-   "ETHERNET": {
-    "platform": "192.168.1.10:1245",
-    "roc": "192.168.1.30:1234",
-    "learn_peer": false
-   },
-   "RF_MESH": {
-    "platform": "192.168.2.10:1245",
-    "roc": "192.168.2.30:1234",
-    "learn_peer": false
-   }
-  }
- }
 }

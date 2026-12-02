@@ -87,7 +87,7 @@ CssApp::CssApp(AppConfig config)
       pipelineWriter_(dds_, t::kCommsPipelineStatus, config_.core.node, &role_), triggerWriter_(dds_, t::kCommsLocTrigger, config_.core.node, &role_),
       acousticTxWriter_(dds_, t::kCommsAcousticTx, config_.core.node, &role_), scheduleWriter_(dds_, t::kCommsAcousticSchedule, config_.core.node, &role_),
       powerWriter_(dds_, t::kCommsPowerRequest, config_.core.node, &role_), eventWriter_(dds_, t::kCommsEvent, config_.core.node, &role_),
-      confirmWriter_(dds_, t::kCommsSesConfirmation, config_.core.node, &role_), tbssWriter_(dds_, t::kCommsTbssRequest, config_.core.node, &role_),
+      confirmWriter_(dds_, t::kCommsSesConfirmation, config_.core.node, &role_),
       mission_(dds_.reader<xx::tms::MissionContextPubSubType>(t::kTmsMissionContext)),
       recovery_(dds_.reader<xx::pcs::RecoveryStatusPubSubType>(t::kPcsRecoveryStatus)),
       sesOverride_(dds_.reader<xx::ses::SesOverridePubSubType>(t::kSesOverride)), sesState_(dds_.reader<xx::ses::SesStatePubSubType>(t::kSesState)),
@@ -96,9 +96,6 @@ CssApp::CssApp(AppConfig config)
       schedule_(dds_.reader<xx::tms::CommsSchedulePubSubType>(t::kTmsCommsSchedule)),
       posture_(dds_.reader<xx::pcs::CommsPostureCommandPubSubType>(t::kPcsCommsCommand)),
       modemRx_(dds_.reader<xx::usbl::AcousticModemFramePubSubType>(t::kUsblModemRx)), usblHealth_(dds_.reader<xx::HeartbeatPubSubType>(t::kUsblHealth)),
-      pcsStatus_(dds_.reader<xx::CommandStatusPubSubType>(t::kPcsCommandStatus)), tbssState_(dds_.reader<xx::tbss::TbssStatePubSubType>(t::kTbssState)),
-      pumpState_(dds_.reader<xx::tbss::PumpStatePubSubType>(t::kTbssPumpState)), valveState_(dds_.reader<xx::tbss::ValveStatePubSubType>(t::kTbssValveState)),
-      tankState_(dds_.reader<xx::tbss::TankStatePubSubType>(t::kTbssTankState)), tbssEvent_(dds_.reader<xx::EventPubSubType>(t::kTbssEvent)),
       core_(config_.core), sim_(config_.core, config_.drivers)
 {
     // the override latch is restored from the non-volatile store (SRS-COM-SAF-012)
@@ -116,6 +113,12 @@ CssApp::CssApp(AppConfig config)
         const int bound = links_->open(xl300::common::steadyNowMs());
         xl300::common::log::info("CSS", "MAVLink ROC links open: %d bound (authentication %s)", bound, config_.core.mav.authentication.c_str());
         logLinkChanges();
+    }
+    if (config_.platform.enabled)
+    {
+        platform_ = std::make_unique<PlatformSim>(config_.platform);
+        xl300::common::log::warn("CSS", "platform_sim enabled: the TMS (mission context, STATUS / HEALTH / PROPULSION reports, command results), the trim and ballast system (TBSS_DATA), "
+                                        "the SES, the recovery status and the position are simulated in this process; do not run css_tester at the same time");
     }
     debug_ = config_.core.logLevel == "debug";
     if (debug_)
@@ -215,17 +218,6 @@ void CssApp::drainInputs(uint64_t tick)
                                       s.t_ack_s(), s.t_loc_1_s(), s.t_loc_2_s(), s.valid() ? "yes" : "no");
     });
     drain<xx::pcs::CommsPostureCommand>(posture_, [&](const auto &s) { applyPosture(s, inputs_); });
-    // ROC TBSS path (CR-DDS-42): the PCS answers to the requests of css, the TBSS state, pumps, valves, tanks and events for the ROC
-    drain<xx::CommandStatus>(pcsStatus_, [&](const auto &s) {
-        if (applyTbssAnswer(s, inputs_) && debug_)
-            xl300::common::log::debug("CSS", "RX pcs/command_status of TBSS request %u: state %d, %s", s.command_id(),
-                                      static_cast<int>(s.state()) - static_cast<int>(xx::CommandState::COMMAND_STATE_RECEIVED), s.reason().to_string().c_str());
-    });
-    drain<xx::tbss::TbssState>(tbssState_, [&](const auto &s) { applyTbssState(s, tick, inputs_); });
-    drain<xx::tbss::PumpState>(pumpState_, [&](const auto &s) { applyPumpState(s, inputs_); });
-    drain<xx::tbss::ValveState>(valveState_, [&](const auto &s) { applyValveState(s, inputs_); });
-    drain<xx::tbss::TankState>(tankState_, [&](const auto &s) { applyTankState(s, inputs_); });
-    drain<xx::Event>(tbssEvent_, [&](const auto &s) { applyTbssEvent(s, inputs_); });
     drain<xx::usbl::AcousticModemFrame>(modemRx_, [&](const auto &s) {
         applyModemFrame(s, inputs_);
         acoustic_.integrity = s.integrity();
@@ -333,11 +325,6 @@ void CssApp::publishCycle(const Outputs &o, uint64_t tick)
         auto s = toUplink(u);
         uplinkWriter_.publish(s, sampleUs);
     }
-    for (const TbssRequestOut &r : o.tbssRequests)
-    {
-        auto s = toTbssRequest(r);
-        tbssWriter_.publish(s, sampleUs);
-    }
     for (const PowerReqOut &p : o.powerRequests)
     {
         auto s = toPowerRequest(p, ++commandCounter_);
@@ -388,9 +375,6 @@ void CssApp::logDebugOutputs(const Outputs &o)
     for (const UplinkOut &u : o.uplink)
         xl300::common::log::debug("CSS", "TX comms/uplink to the TMS: id=%u class=P%d channel=%s authenticated=%s bytes=%zu %s", u.messageId, static_cast<int>(u.priority), toName(u.channel),
                                   u.authenticated ? "yes" : "no", u.payload.size(), textOf(u.payload).c_str());
-    for (const TbssRequestOut &r : o.tbssRequests)
-        xl300::common::log::debug("CSS", "TX comms/tbss_request to the PCS: id=%u %s section %d class=P%d channel=%s authenticated=%s", r.commandId, tbssCommandName(r.kind), r.section,
-                                  static_cast<int>(r.priority), toName(r.channel), r.authenticated ? "yes" : "no");
     for (const DeliveryOut &d : o.deliveries)
         xl300::common::log::debug("CSS", "TX comms/message_delivery: id=%u class=P%d %s on %s, retry %d", d.messageId, static_cast<int>(d.priority), toName(d.state), toName(d.channel), d.retry);
     for (const PowerReqOut &p : o.powerRequests)
@@ -431,6 +415,8 @@ void CssApp::run()
         const uint64_t tick = xl300::common::steadyNowMs();
         sim_.poll(tick);
         drainInputs(tick);
+        if (platform_)
+            platform_->fill(inputs_, tick, xl300::common::utcNowUs()); // after the bus: the simulated sources fill what the bus does not deliver
         sim_.fill(inputs_, tick);
         if (links_)
         {
@@ -457,8 +443,12 @@ void CssApp::run()
         inputs_.postures.clear();
         inputs_.rx.clear();
         inputs_.rejectedIssuers.clear();
-        inputs_.tbssAnswers.clear();
-        inputs_.tbssEvents.clear();
+        if (platform_)
+        {
+            platform_->observe(out, tick); // ROC commands the core passed to the TMS are answered here (CMD_RESULT -> COMMAND_ACK), TBSS state follows
+            for (const std::string &line : platform_->takeRecords())
+                xl300::common::log::info("CSS", "%s", line.c_str());
+        }
         if (out.latchChanged && !saveLatch(config_.core.latchFile, out.latch))
             xl300::common::log::error("CSS", "override latch not stored in %s (SRS-COM-SAF-012)", config_.core.latchFile.c_str());
         if (debug_)

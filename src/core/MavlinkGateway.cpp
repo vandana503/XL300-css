@@ -1,6 +1,6 @@
 #include "MavlinkGateway.hpp"
 
-#include "common/mavlink.h"
+#include "XL300/mavlink.h"
 
 #include <algorithm>
 #include <cctype>
@@ -157,7 +157,13 @@ struct MavlinkGateway::Impl
     bool autonomyExplicit = false;               // the TMS gave autonomy_status itself; otherwise it follows control_mode
     mavlink_health_status_data_t health{};
     mavlink_propulsion_status_t propulsion{};
-    bool haveOverview = false, haveHealth = false, havePropulsion = false;
+    mavlink_tbss_data_t tbss{};                  // trim and ballast state of the TBSS report (TBSS_DATA, msg 181)
+    mavlink_fin_angle_t finAngle{};
+    mavlink_hydraulic_status_t hydraulic{};
+    mavlink_scaled_pressure_t supplyPressure{};
+    mavlink_scaled_pressure2_t returnPressure{};
+    bool haveOverview = false, haveHealth = false, havePropulsion = false, haveTbss = false;
+    bool haveFinAngle = false, haveHydraulic = false, haveSupplyPressure = false, haveReturnPressure = false;
     std::map<uint32_t, int64_t> intervalMs;          // msgid -> interval (-1 disabled, 0 default)
     std::map<uint32_t, uint64_t> lastSent;           // msgid -> tick
     // FTP mission upload
@@ -224,13 +230,12 @@ struct MavlinkGateway::Impl
         return true;
     }
 
-    Bytes ackFrame(Chan c, uint16_t command, uint8_t result, uint8_t targetSys, uint8_t targetComp, uint8_t progress = 255, int32_t resultParam2 = 0)
+    Bytes ackFrame(Chan c, uint16_t command, uint8_t result, uint8_t targetSys, uint8_t targetComp, uint8_t progress = 255)
     {
         mavlink_command_ack_t a{};
         a.command = command;
         a.result = result;
         a.progress = progress; // 255: unknown (only an IN_PROGRESS result carries 0 .. 100)
-        a.result_param2 = resultParam2; // command specific (TBSS command: TbssStateKind + 1, OP-CSS-26), 0 = unused
         a.target_system = targetSys;
         a.target_component = targetComp;
         mavlink_message_t m{};
@@ -398,24 +403,6 @@ struct MavlinkGateway::Impl
         if (cl.target_system != 0 && cl.target_system != g.cfg_.systemId)
             return;
         auto reply = [&](uint8_t result) { rx.replies.push_back(ackFrame(c, cl.command, result, msg.sysid, msg.compid)); };
-        if (cl.command == g.cfg_.tbssCommandId)
-        {
-            // ROC TBSS command (CR-DDS-42, proposal OP-CSS-26): param2 TBSS request 1..8, param3 MBT group 0..4 (DEBALLAST). css hands it to the PCS
-            // (xl300/comms/tbss_request), not to the TMS; the PCS answer comes back as CMD_RESULT. STOP_BALLAST is class P0, the others P1.
-            static const char *names[] = {"BALLAST", "DEBALLAST", "VBT_WATER_IN", "VBT_WATER_OUT", "VBT_NOSE_UP", "VBT_NOSE_DOWN", "STOP_BALLAST", "RESET_TBSS"};
-            const int k = static_cast<int>(std::lround(cl.param2));
-            if (k < 1 || k > 8)
-            {
-                rx.records.push_back("TBSS command with request " + std::to_string(k) + " refused: 1..8 (BALLAST .. RESET_TBSS)");
-                reply(MAV_RESULT_DENIED);
-                return;
-            }
-            json j = {{"cmd", names[k - 1]}};
-            if (k == 2)
-                j["section"] = static_cast<int>(std::lround(cl.param3));
-            rx.uplink.push_back(command(c, msg, cl.command, j, k == 7 ? Prio::P0 : Prio::P1, authenticated));
-            return;
-        }
         switch (cl.command)
         {
         case MAV_CMD_DO_SET_MODE:
@@ -430,6 +417,71 @@ struct MavlinkGateway::Impl
             rx.uplink.push_back(command(c, msg, cl.command, {{"cmd", "SET_MODE"}, {"mode", name}, {"mode_id", mode}}, Prio::P1, authenticated, mode));
             break;
         }
+
+        case SET_DO_MBT_OPERATION:
+        case SET_DO_VBT_OPERATION:
+        {
+            if (!g.modeKnown_ || g.mode_ != MAV_MODE_STANDBY)
+            {
+                reply(MAV_RESULT_DENIED);
+                break;
+            }
+
+            const auto isInt = [](float v)
+            {
+                return std::isfinite(v) && std::fabs(v - std::round(v)) < 0.001f;
+            };
+
+            if (!isInt(cl.param1) || !isInt(cl.param2) || !isInt(cl.param3))
+            {
+                reply(MAV_RESULT_DENIED);
+                break;
+            }
+
+            const int p1 = static_cast<int>(std::lround(cl.param1));
+            const int p2 = static_cast<int>(std::lround(cl.param2));
+            const int p3 = static_cast<int>(std::lround(cl.param3));
+
+            bool valid = false;
+
+            if (cl.command == SET_DO_MBT_OPERATION)
+            {
+                if (p1 == MBT_OPERATION_SEQUENCE1)
+                    valid = p2 == DO_BALLAST ||
+                            p2 == DO_HPA_BLOW ||
+                            p2 == STOP_HPA_BLOW;
+                else if (p1 == MBT_OPERATION_PAIR)
+                    valid = p2 >= MBT_PAIR1 && p2 <= MBT_PAIR4 &&
+                            p3 >= DO_BALLAST && p3 <= STOP_HPA_BLOW;
+            }
+            else
+            {
+                if (p1 == BUOYANCY_ADJUSTMENT)
+                    valid = p2 == PUMP_IN || p2 == PUMP_OUT;
+                else if (p1 == TRIM_ADJUSTMENT)
+                    valid = p2 == BOW_UP || p2 == BOW_DOWN;
+                else if (p1 == STOP_ADJUSTMENT)
+                    valid = p2 == STOP_ADJUSTMENT || p2 == 0; // the ROC console sends param2 0 with its Stop (tbssCommands.js), the table lists STOP_ADJUSTMENT
+            }
+
+            if (!valid)
+            {
+                reply(MAV_RESULT_DENIED);
+                break;
+            }
+
+            auto op = command(c, msg, cl.command,
+                              {{"cmd", "TBSS_OPERATION"},
+                               {"system", cl.command == SET_DO_MBT_OPERATION ? "MBT" : "VBT"},
+                               {"param1", p1},
+                               {"param2", p2},
+                               {"param3", p3}},
+                              Prio::P1, authenticated);
+
+            rx.tbssOperations.push_back(op);
+            break;
+        }
+
         case MAV_CMD_MISSION_START:
             rx.uplink.push_back(command(c, msg, cl.command,
                                         {{"cmd", "START"}, {"first_item", static_cast<int>(cl.param1)}, {"last_item", static_cast<int>(cl.param2)}, {"on_end", static_cast<int>(cl.param3)}},
@@ -481,6 +533,16 @@ struct MavlinkGateway::Impl
                 mavlink_msg_health_status_data_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &health);
             else if (id == MAVLINK_MSG_ID_PROPULSION_STATUS && havePropulsion)
                 mavlink_msg_propulsion_status_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &propulsion);
+            else if (id == MAVLINK_MSG_ID_TBSS_DATA && haveTbss)
+                mavlink_msg_tbss_data_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &tbss);
+            else if (id == MAVLINK_MSG_ID_FIN_ANGLE && haveFinAngle)
+                mavlink_msg_fin_angle_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &finAngle);
+            else if (id == MAVLINK_MSG_ID_HYDRAULIC_STATUS && haveHydraulic)
+                mavlink_msg_hydraulic_status_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &hydraulic);
+            else if (id == MAVLINK_MSG_ID_SCALED_PRESSURE && haveSupplyPressure)
+                mavlink_msg_scaled_pressure_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &supplyPressure);
+            else if (id == MAVLINK_MSG_ID_SCALED_PRESSURE2 && haveReturnPressure)
+                mavlink_msg_scaled_pressure2_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &returnPressure);
             else if (id == MAVLINK_MSG_ID_HEARTBEAT)
                 mavlink_msg_heartbeat_pack_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, g.cfg_.vehicleType, MAV_AUTOPILOT_GENERIC, 0, static_cast<uint32_t>(g.mode_),
                                                 MAV_STATE_ACTIVE);
@@ -628,6 +690,7 @@ struct MavlinkGateway::Impl
                 controlMode = static_cast<uint16_t>(a);
                 if (mavModeOfAutonomy(a) >= 0)
                     g.mode_ = mavModeOfAutonomy(a);
+                     g.modeKnown_ = true;
             }
         }
         if (j.contains("autonomy_status"))
@@ -737,6 +800,121 @@ struct MavlinkGateway::Impl
             }
             return d;
         }
+        if (t == "TBSS")
+        {
+            // trim and ballast state: {"t":"TBSS","draft":m,"freeboard":m,"mbt_vent":[4],"vbt_valve":[4],"mbt_cap":[8],"vbt_cap":[2],"system":[4]}
+            // the arrays are the fields of TBSS_DATA (vent / valve 1 open 0 closed, capacities in litres, system status OK 1); a missing array keeps its last value
+            collectUnknown(j);
+            num(j, "draft", tbss.draft);
+            num(j, "freeboard", tbss.freeboard);
+            auto arr = [&](const char *key, uint8_t *field, size_t n) {
+                if (!j.contains(key) || !j[key].is_array())
+                    return;
+                for (size_t k = 0; k < n && k < j[key].size(); ++k)
+                    if (j[key][k].is_boolean() || j[key][k].is_number())
+                        field[k] = static_cast<uint8_t>(std::max(0.0, std::min(255.0, j[key][k].is_boolean() ? (j[key][k].get<bool>() ? 1.0 : 0.0) : j[key][k].get<double>())));
+            };
+            arr("mbt_vent", tbss.mbt_vent_status, 4);
+            arr("vbt_valve", tbss.vbt_valve_status, 4);
+            arr("mbt_cap", tbss.MBT_capacity, 8);
+            arr("vbt_cap", tbss.VBT_capacity, 2);
+            arr("system", tbss.system_status, 4);
+            haveTbss = true;
+            d.mapped = true;
+            if (due(MAVLINK_MSG_ID_TBSS_DATA))
+            {
+                mavlink_message_t m{};
+                mavlink_msg_tbss_data_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &tbss);
+                d.frames.push_back(bytes(m));
+            }
+            return d;
+        }
+        if (t == "FIN_ANGLE")
+        {
+            auto copySix = [&](const char *key, int16_t *dst) {
+                if (!j.contains(key) || !j[key].is_array() || j[key].size() != 6) return;
+                for (size_t n = 0; n < 6; ++n) {
+                    const int v = j[key][n].is_number() ? j[key][n].get<int>() : 0;
+                    dst[n] = static_cast<int16_t>(std::max(-32768, std::min(32767, v)));
+                }
+            };
+            copySix("fin_commanded_cdeg", finAngle.fin_commanded_cdeg);
+            copySix("fin_feedback_cdeg", finAngle.fin_feedback_cdeg);
+            haveFinAngle = true; d.mapped = true;
+            if (due(MAVLINK_MSG_ID_FIN_ANGLE)) { mavlink_message_t m{}; mavlink_msg_fin_angle_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &finAngle); d.frames.push_back(bytes(m)); }
+            return d;
+        }
+        if (t == "HYDRAULIC_STATUS")
+        {
+            hydraulic.vp2_valve_open = static_cast<uint16_t>(j.value("vp2_valve_open", static_cast<int>(hydraulic.vp2_valve_open)) & 0x0fff);
+            hydraulic.vp1_valve_open = static_cast<uint8_t>(j.value("vp1_valve_open", static_cast<int>(hydraulic.vp1_valve_open)) & 0xff);
+            auto copyArray = [&](const char *key, uint8_t *dst, size_t count, int maxValue) {
+                if (!j.contains(key) || !j[key].is_array() || j[key].size() != count) return;
+                for (size_t n = 0; n < count; ++n) { int v = j[key][n].is_number() ? j[key][n].get<int>() : 0; dst[n] = static_cast<uint8_t>(std::max(0, std::min(maxValue, v))); }
+            };
+            copyArray("hpu_state", hydraulic.hpu_state, 2, 3);
+            copyArray("mast_state", hydraulic.mast_state, 3, 3);
+            hydraulic.sump_level_pct = static_cast<uint8_t>(std::max(0, std::min(100, j.value("sump_level_pct", static_cast<int>(hydraulic.sump_level_pct)))));
+            hydraulic.water_ingress = static_cast<uint8_t>(std::max(0, std::min(2, j.value("water_ingress", static_cast<int>(hydraulic.water_ingress)))));
+            haveHydraulic = true; d.mapped = true;
+            if (due(MAVLINK_MSG_ID_HYDRAULIC_STATUS)) { mavlink_message_t m{}; mavlink_msg_hydraulic_status_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &hydraulic); d.frames.push_back(bytes(m)); }
+            return d;
+        }
+        // Semantic HSS pressure reports are translated to MAVLink here. The legacy
+        // SCALED_PRESSURE report names are also accepted for compatibility.
+        if (t == "SUPPLY_PRESSURE" || t == "RETURN_PRESSURE" ||
+            t == "SCALED_PRESSURE" || t == "SCALED_PRESSURE2")
+        {
+            const bool supply = (t == "SUPPLY_PRESSURE" || t == "SCALED_PRESSURE");
+            auto number = [&](const char *key, double fallback) -> double {
+                const auto it = j.find(key);
+                return it != j.end() && it->is_number() ? it->get<double>() : fallback;
+            };
+            auto integer = [&](const char *key, int64_t fallback) -> int64_t {
+                const auto it = j.find(key);
+                return it != j.end() && it->is_number_integer() ? it->get<int64_t>() : fallback;
+            };
+            const uint32_t bootMs = static_cast<uint32_t>(std::max<int64_t>(
+                0, std::min<int64_t>(UINT32_MAX, integer("time_boot_ms", static_cast<int64_t>(g.nowMs_)))));
+            const float absHpa = static_cast<float>(number("press_abs_hpa", number("press_abs", supply ? 76000.0 : 12000.0)));
+            const float diffHpa = static_cast<float>(number("press_diff_hpa", number("press_diff", 0.0)));
+            const int16_t temp = static_cast<int16_t>(std::max<int64_t>(
+                INT16_MIN, std::min<int64_t>(INT16_MAX, integer("temperature_cdeg", integer("temperature", 0)))));
+            const int16_t diffTemp = static_cast<int16_t>(std::max<int64_t>(
+                INT16_MIN, std::min<int64_t>(INT16_MAX, integer("temperature_press_diff_cdeg", integer("temperature_press_diff", 0)))));
+
+            if (supply)
+            {
+                supplyPressure.time_boot_ms = bootMs;
+                supplyPressure.press_abs = absHpa;
+                supplyPressure.press_diff = diffHpa;
+                supplyPressure.temperature = temp;
+                supplyPressure.temperature_press_diff = diffTemp;
+                haveSupplyPressure = true;
+            }
+            else
+            {
+                returnPressure.time_boot_ms = bootMs;
+                returnPressure.press_abs = absHpa;
+                returnPressure.press_diff = diffHpa;
+                returnPressure.temperature = temp;
+                returnPressure.temperature_press_diff = diffTemp;
+                haveReturnPressure = true;
+            }
+
+            d.mapped = true;
+            const uint32_t id = supply ? MAVLINK_MSG_ID_SCALED_PRESSURE : MAVLINK_MSG_ID_SCALED_PRESSURE2;
+            if (due(id))
+            {
+                mavlink_message_t m{};
+                if (supply)
+                    mavlink_msg_scaled_pressure_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &supplyPressure);
+                else
+                    mavlink_msg_scaled_pressure2_encode_chan(g.cfg_.systemId, g.cfg_.componentId, chan(c), &m, &returnPressure);
+                d.frames.push_back(bytes(m));
+            }
+            return d;
+        }
         if (t == "CMD_RESULT")
         {
             d.mapped = true;
@@ -744,7 +922,6 @@ struct MavlinkGateway::Impl
             const uint8_t result = resultOf(word);
             const uint32_t id = j.contains("msg") && j["msg"].is_number() ? j["msg"].get<uint32_t>() : 0;
             const std::string detail = j.value("detail", std::string());
-            const int32_t param2 = j.contains("result_param2") && j["result_param2"].is_number_integer() ? j["result_param2"].get<int32_t>() : 0;
             auto it = pending.find(id);
             if (it != pending.end())
             {
@@ -756,7 +933,7 @@ struct MavlinkGateway::Impl
                     if (j.contains("progress") && j["progress"].is_number())
                         progress = static_cast<uint8_t>(std::max(0.0, std::min(100.0, j["progress"].get<double>())));
                     p.sentMs = g.nowMs_;
-                    d.frames.push_back(ackFrame(c, p.command, result, p.sys, p.comp, progress, param2));
+                    d.frames.push_back(ackFrame(c, p.command, result, p.sys, p.comp, progress));
                     return d;
                 }
                 const Pending done = p;
@@ -764,6 +941,7 @@ struct MavlinkGateway::Impl
                 if (done.modeRequested >= 0 && result == MAV_RESULT_ACCEPTED)
                 {
                     g.mode_ = done.modeRequested;
+                    g.modeKnown_ = true;
                     controlMode = autonomyOfMavMode(done.modeRequested);
                     overview.control_mode = controlMode;
                     if (!autonomyExplicit)
@@ -771,7 +949,7 @@ struct MavlinkGateway::Impl
                 }
                 if (result != MAV_RESULT_ACCEPTED && !detail.empty())
                     d.note = "command " + j.value("cmd", std::string()) + " (message " + std::to_string(id) + ") " + word + ": " + detail;
-                d.frames.push_back(ackFrame(c, done.command, result, done.sys, done.comp, 255, param2));
+                d.frames.push_back(ackFrame(c, done.command, result, done.sys, done.comp));
             }
             else if (id != 0)
             {
@@ -946,6 +1124,74 @@ std::string MavlinkGateway::describe(const Bytes &f)
         mavlink_heartbeat_t h{};
         mavlink_msg_heartbeat_decode(&m, &h);
         out += " custom_mode=" + std::to_string(h.custom_mode) + " system_status=" + std::to_string(h.system_status);
+    }
+    else if (id == MAVLINK_MSG_ID_TBSS_DATA)
+    {
+        mavlink_tbss_data_t t{};
+        mavlink_msg_tbss_data_decode(&m, &t);
+        char b[200];
+        std::snprintf(b, sizeof b, " draft=%.2f freeboard=%.2f vents=%u%u%u%u mbt=%u,%u,%u,%u,%u,%u,%u,%u vbt=%u,%u", static_cast<double>(t.draft), static_cast<double>(t.freeboard),
+                      t.mbt_vent_status[0], t.mbt_vent_status[1], t.mbt_vent_status[2], t.mbt_vent_status[3], t.MBT_capacity[0], t.MBT_capacity[1], t.MBT_capacity[2], t.MBT_capacity[3],
+                      t.MBT_capacity[4], t.MBT_capacity[5], t.MBT_capacity[6], t.MBT_capacity[7], t.VBT_capacity[0], t.VBT_capacity[1]);
+        out += b;
+    }
+    else if (id == MAVLINK_MSG_ID_FIN_ANGLE)
+    {
+        mavlink_fin_angle_t f{};
+        mavlink_msg_fin_angle_decode(&m, &f);
+        out += " commanded_cdeg=";
+        for (size_t n = 0; n < 6; ++n)
+        {
+            if (n) out += ",";
+            out += std::to_string(f.fin_commanded_cdeg[n]);
+        }
+        out += " feedback_cdeg=";
+        for (size_t n = 0; n < 6; ++n)
+        {
+            if (n) out += ",";
+            out += std::to_string(f.fin_feedback_cdeg[n]);
+        }
+    }
+    else if (id == MAVLINK_MSG_ID_HYDRAULIC_STATUS)
+    {
+        mavlink_hydraulic_status_t h{};
+        mavlink_msg_hydraulic_status_decode(&m, &h);
+        out += " VP2=" + std::to_string(h.vp2_valve_open) +
+               " VP1=" + std::to_string(h.vp1_valve_open) +
+               " HPU=" + std::to_string(h.hpu_state[0]) + "," + std::to_string(h.hpu_state[1]) +
+               " mast=" + std::to_string(h.mast_state[0]) + "," + std::to_string(h.mast_state[1]) + "," + std::to_string(h.mast_state[2]) +
+               " sump=" + std::to_string(h.sump_level_pct) + "% ingress=" + std::to_string(h.water_ingress);
+    }
+    else if (id == MAVLINK_MSG_ID_SCALED_PRESSURE || id == MAVLINK_MSG_ID_SCALED_PRESSURE2)
+    {
+        uint32_t bootMs = 0;
+        float absHpa = 0.0f, diffHpa = 0.0f;
+        int16_t temperature = 0, diffTemperature = 0;
+        if (id == MAVLINK_MSG_ID_SCALED_PRESSURE)
+        {
+            mavlink_scaled_pressure_t p{};
+            mavlink_msg_scaled_pressure_decode(&m, &p);
+            bootMs = p.time_boot_ms;
+            absHpa = p.press_abs;
+            diffHpa = p.press_diff;
+            temperature = p.temperature;
+            diffTemperature = p.temperature_press_diff;
+        }
+        else
+        {
+            mavlink_scaled_pressure2_t p{};
+            mavlink_msg_scaled_pressure2_decode(&m, &p);
+            bootMs = p.time_boot_ms;
+            absHpa = p.press_abs;
+            diffHpa = p.press_diff;
+            temperature = p.temperature;
+            diffTemperature = p.temperature_press_diff;
+        }
+        out += " time_boot_ms=" + std::to_string(bootMs) +
+               " abs_hPa=" + std::to_string(absHpa) +
+               " diff_hPa=" + std::to_string(diffHpa) +
+               " temp_cdeg=" + std::to_string(temperature) +
+               " diff_temp_cdeg=" + std::to_string(diffTemperature);
     }
     else if (id == MAVLINK_MSG_ID_OVERVIEW_DATA)
     {

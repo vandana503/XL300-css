@@ -5,7 +5,7 @@
   // (e.g. 3.1.0-1, see the xl300-sdk README "Tag scheme") pins the exact SDK this adaptor is built against
   // (move to a newer SDK = change the tag here).
   "name": "css",
-  "image": "ghcr.io/lnt-pes-ums/xl300-sdk:3.12.0-1",
+  "image": "ghcr.io/lnt-pes-ums/xl300-sdk:3.11.1-1",
   "runArgs": [
     // Host networking: DDS discovery behaves like a real node, so css sees the subsystems (and HILs.exe through them)
     // running in other containers or devcontainers on the same host.

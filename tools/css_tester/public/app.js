@@ -13,7 +13,7 @@ const checked = (id) => $(id).checked;
 // channel switches
 const rows = $("ch-rows");
 CHANNELS.forEach((c) => {
-  rows.insertAdjacentHTML("beforeend", `<label class="checks"><input autocomplete="off" type="checkbox" id="ch-${c}" data-ch="${c}" checked> ${c} up</label>`);
+  rows.insertAdjacentHTML("beforeend", `<label class="checks"><input type="checkbox" id="ch-${c}" data-ch="${c}" checked> ${c} up</label>`);
 });
 rows.addEventListener("change", (ev) => {
   const c = ev.target;
@@ -101,8 +101,7 @@ $("t-bad").onclick = () => send({ cmd: "schedule", version: "bad-" + Date.now() 
 function setText(id, text) { const e = $(id); if (e) e.textContent = text; }
 function esc(s) { return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]); }
 const flags = (a) => (a || []).map((v, i) => "P" + i + (v ? "+" : "-")).join(" ") || "-";
-const clock = (t) => { const d = new Date(t * 1000), p = (n, w = 2) => String(n).padStart(w, "0");
-  return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()) + "." + p(d.getMilliseconds(), 3); }; // local hh:mm:ss.mmm
+const clock = (t) => new Date(t * 1000).toISOString().slice(11, 19);
 function onState(s) {
   for (const u of s.uplinks || []) if (u.id > lastUplinkId) lastUplinkId = u.id; // for $UPLINK_ID of the messages
   const sup = s.supervision || {}, pm = s.permit || {}, act = s.active || {}, tr = s.trigger || {}, cf = s.confirm || {}, hl = s.health || {}, pl = s.pipeline || {};
@@ -161,4 +160,3 @@ es.addEventListener("status", (ev) => {
 es.addEventListener("state", (ev) => {
   try { onState(JSON.parse(ev.data)); } catch (e) { /* partial line */ }
 });
-window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });

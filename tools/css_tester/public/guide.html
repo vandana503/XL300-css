@@ -29,7 +29,5 @@
 </ul>
 <p>The protocol of the commands is in <code>tools/css_tester/README.md</code>.</p>
 </main>
-
-<div class="card"><h2>Browser page</h2><ul><li>Nothing is kept in the browser: no localStorage, sessionStorage, cookies or IndexedDB. Every control follows the state the tester reports.</li><li>Every response (page, script, API and event stream) is sent with <code>Cache-Control: no-store, no-cache, must-revalidate, max-age=0</code>, <code>Pragma: no-cache</code> and <code>Expires: 0</code>. A page restored from the back/forward cache reloads.</li><li>Form fields have <code>autocomplete="off"</code>. Numeric headings are right-aligned like their values.</li><li>Event and command lists show the local receipt time as <code>hh:mm:ss.mmm</code>. This is when the tester received the message, not when the sub-system raised it.</li></ul></div>
 </body>
 </html>

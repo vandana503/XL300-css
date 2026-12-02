@@ -91,4 +91,4 @@ Open http://localhost:8098. The help page is `tools/css_tester/public/guide.html
 ## 7. Known issues in the current setup
 
 - The self test is not part of `Container tests`: it needs the bus (host networking) and takes about 3 minutes.
-- The stored results in `tests/results/` are from the container run of 28 November 2026 on SDK 3.12.0-1 (the pymavlink check of `tools/mavlink_golden` from 11 November 2026 on 3.10.1-1). Run `Container tests` and `Self test` again before a test record is written.
+- The stored results in `tests/results/` are from the container run of 11 November 2026 on SDK 3.10.1-1. Run `Container tests` and `Self test` again before a test record is written.

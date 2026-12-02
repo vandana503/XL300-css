@@ -17,17 +17,18 @@ typedef struct __mavlink_command_int_t {
  uint16_t command; /*<  The scheduled action for the mission item.*/
  uint8_t target_system; /*<  System ID*/
  uint8_t target_component; /*<  Component ID*/
+ uint8_t frame; /*<  The coordinate system of the COMMAND.*/
  uint8_t current; /*<  Not used.*/
  uint8_t autocontinue; /*<  Not used (set 0).*/
 } mavlink_command_int_t;
 
-#define MAVLINK_MSG_ID_COMMAND_INT_LEN 34
-#define MAVLINK_MSG_ID_COMMAND_INT_MIN_LEN 34
-#define MAVLINK_MSG_ID_75_LEN 34
-#define MAVLINK_MSG_ID_75_MIN_LEN 34
+#define MAVLINK_MSG_ID_COMMAND_INT_LEN 35
+#define MAVLINK_MSG_ID_COMMAND_INT_MIN_LEN 35
+#define MAVLINK_MSG_ID_75_LEN 35
+#define MAVLINK_MSG_ID_75_MIN_LEN 35
 
-#define MAVLINK_MSG_ID_COMMAND_INT_CRC 71
-#define MAVLINK_MSG_ID_75_CRC 71
+#define MAVLINK_MSG_ID_COMMAND_INT_CRC 158
+#define MAVLINK_MSG_ID_75_CRC 158
 
 
 
@@ -35,12 +36,13 @@ typedef struct __mavlink_command_int_t {
 #define MAVLINK_MESSAGE_INFO_COMMAND_INT { \
     75, \
     "COMMAND_INT", \
-    12, \
+    13, \
     {  { "target_system", NULL, MAVLINK_TYPE_UINT8_T, 0, 30, offsetof(mavlink_command_int_t, target_system) }, \
          { "target_component", NULL, MAVLINK_TYPE_UINT8_T, 0, 31, offsetof(mavlink_command_int_t, target_component) }, \
+         { "frame", NULL, MAVLINK_TYPE_UINT8_T, 0, 32, offsetof(mavlink_command_int_t, frame) }, \
          { "command", NULL, MAVLINK_TYPE_UINT16_T, 0, 28, offsetof(mavlink_command_int_t, command) }, \
-         { "current", NULL, MAVLINK_TYPE_UINT8_T, 0, 32, offsetof(mavlink_command_int_t, current) }, \
-         { "autocontinue", NULL, MAVLINK_TYPE_UINT8_T, 0, 33, offsetof(mavlink_command_int_t, autocontinue) }, \
+         { "current", NULL, MAVLINK_TYPE_UINT8_T, 0, 33, offsetof(mavlink_command_int_t, current) }, \
+         { "autocontinue", NULL, MAVLINK_TYPE_UINT8_T, 0, 34, offsetof(mavlink_command_int_t, autocontinue) }, \
          { "param1", NULL, MAVLINK_TYPE_FLOAT, 0, 0, offsetof(mavlink_command_int_t, param1) }, \
          { "param2", NULL, MAVLINK_TYPE_FLOAT, 0, 4, offsetof(mavlink_command_int_t, param2) }, \
          { "param3", NULL, MAVLINK_TYPE_FLOAT, 0, 8, offsetof(mavlink_command_int_t, param3) }, \
@@ -53,12 +55,13 @@ typedef struct __mavlink_command_int_t {
 #else
 #define MAVLINK_MESSAGE_INFO_COMMAND_INT { \
     "COMMAND_INT", \
-    12, \
+    13, \
     {  { "target_system", NULL, MAVLINK_TYPE_UINT8_T, 0, 30, offsetof(mavlink_command_int_t, target_system) }, \
          { "target_component", NULL, MAVLINK_TYPE_UINT8_T, 0, 31, offsetof(mavlink_command_int_t, target_component) }, \
+         { "frame", NULL, MAVLINK_TYPE_UINT8_T, 0, 32, offsetof(mavlink_command_int_t, frame) }, \
          { "command", NULL, MAVLINK_TYPE_UINT16_T, 0, 28, offsetof(mavlink_command_int_t, command) }, \
-         { "current", NULL, MAVLINK_TYPE_UINT8_T, 0, 32, offsetof(mavlink_command_int_t, current) }, \
-         { "autocontinue", NULL, MAVLINK_TYPE_UINT8_T, 0, 33, offsetof(mavlink_command_int_t, autocontinue) }, \
+         { "current", NULL, MAVLINK_TYPE_UINT8_T, 0, 33, offsetof(mavlink_command_int_t, current) }, \
+         { "autocontinue", NULL, MAVLINK_TYPE_UINT8_T, 0, 34, offsetof(mavlink_command_int_t, autocontinue) }, \
          { "param1", NULL, MAVLINK_TYPE_FLOAT, 0, 0, offsetof(mavlink_command_int_t, param1) }, \
          { "param2", NULL, MAVLINK_TYPE_FLOAT, 0, 4, offsetof(mavlink_command_int_t, param2) }, \
          { "param3", NULL, MAVLINK_TYPE_FLOAT, 0, 8, offsetof(mavlink_command_int_t, param3) }, \
@@ -78,6 +81,7 @@ typedef struct __mavlink_command_int_t {
  *
  * @param target_system  System ID
  * @param target_component  Component ID
+ * @param frame  The coordinate system of the COMMAND.
  * @param command  The scheduled action for the mission item.
  * @param current  Not used.
  * @param autocontinue  Not used (set 0).
@@ -91,7 +95,7 @@ typedef struct __mavlink_command_int_t {
  * @return length of the message in bytes (excluding serial stream start sign)
  */
 static inline uint16_t mavlink_msg_command_int_pack(uint32_t system_id, uint8_t component_id, mavlink_message_t* msg,
-                               uint32_t target_system, uint8_t target_component, uint16_t command, uint8_t current, uint8_t autocontinue, float param1, float param2, float param3, float param4, int32_t x, int32_t y, float z)
+                               uint32_t target_system, uint8_t target_component, uint8_t frame, uint16_t command, uint8_t current, uint8_t autocontinue, float param1, float param2, float param3, float param4, int32_t x, int32_t y, float z)
 {
 #if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
     char buf[MAVLINK_MSG_ID_COMMAND_INT_LEN];
@@ -105,8 +109,9 @@ static inline uint16_t mavlink_msg_command_int_pack(uint32_t system_id, uint8_t 
     _mav_put_uint16_t(buf, 28, command);
     _mav_put_uint8_t(buf, 30, mavlink_msg_target_field(target_system));
     _mav_put_uint8_t(buf, 31, target_component);
-    _mav_put_uint8_t(buf, 32, current);
-    _mav_put_uint8_t(buf, 33, autocontinue);
+    _mav_put_uint8_t(buf, 32, frame);
+    _mav_put_uint8_t(buf, 33, current);
+    _mav_put_uint8_t(buf, 34, autocontinue);
 
         memcpy(_MAV_PAYLOAD_NON_CONST(msg), buf, MAVLINK_MSG_ID_COMMAND_INT_LEN);
 #else
@@ -121,6 +126,7 @@ static inline uint16_t mavlink_msg_command_int_pack(uint32_t system_id, uint8_t 
     packet.command = command;
     packet.target_system = mavlink_msg_target_field(target_system);
     packet.target_component = target_component;
+    packet.frame = frame;
     packet.current = current;
     packet.autocontinue = autocontinue;
 
@@ -140,6 +146,7 @@ static inline uint16_t mavlink_msg_command_int_pack(uint32_t system_id, uint8_t 
  *
  * @param target_system  System ID
  * @param target_component  Component ID
+ * @param frame  The coordinate system of the COMMAND.
  * @param command  The scheduled action for the mission item.
  * @param current  Not used.
  * @param autocontinue  Not used (set 0).
@@ -153,7 +160,7 @@ static inline uint16_t mavlink_msg_command_int_pack(uint32_t system_id, uint8_t 
  * @return length of the message in bytes (excluding serial stream start sign)
  */
 static inline uint16_t mavlink_msg_command_int_pack_status(uint32_t system_id, uint8_t component_id, mavlink_status_t *_status, mavlink_message_t* msg,
-                               uint32_t target_system, uint8_t target_component, uint16_t command, uint8_t current, uint8_t autocontinue, float param1, float param2, float param3, float param4, int32_t x, int32_t y, float z)
+                               uint32_t target_system, uint8_t target_component, uint8_t frame, uint16_t command, uint8_t current, uint8_t autocontinue, float param1, float param2, float param3, float param4, int32_t x, int32_t y, float z)
 {
 #if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
     char buf[MAVLINK_MSG_ID_COMMAND_INT_LEN];
@@ -167,8 +174,9 @@ static inline uint16_t mavlink_msg_command_int_pack_status(uint32_t system_id, u
     _mav_put_uint16_t(buf, 28, command);
     _mav_put_uint8_t(buf, 30, mavlink_msg_target_field(target_system));
     _mav_put_uint8_t(buf, 31, target_component);
-    _mav_put_uint8_t(buf, 32, current);
-    _mav_put_uint8_t(buf, 33, autocontinue);
+    _mav_put_uint8_t(buf, 32, frame);
+    _mav_put_uint8_t(buf, 33, current);
+    _mav_put_uint8_t(buf, 34, autocontinue);
 
         memcpy(_MAV_PAYLOAD_NON_CONST(msg), buf, MAVLINK_MSG_ID_COMMAND_INT_LEN);
 #else
@@ -183,6 +191,7 @@ static inline uint16_t mavlink_msg_command_int_pack_status(uint32_t system_id, u
     packet.command = command;
     packet.target_system = mavlink_msg_target_field(target_system);
     packet.target_component = target_component;
+    packet.frame = frame;
     packet.current = current;
     packet.autocontinue = autocontinue;
 
@@ -205,6 +214,7 @@ static inline uint16_t mavlink_msg_command_int_pack_status(uint32_t system_id, u
  * @param msg The MAVLink message to compress the data into
  * @param target_system  System ID
  * @param target_component  Component ID
+ * @param frame  The coordinate system of the COMMAND.
  * @param command  The scheduled action for the mission item.
  * @param current  Not used.
  * @param autocontinue  Not used (set 0).
@@ -219,7 +229,7 @@ static inline uint16_t mavlink_msg_command_int_pack_status(uint32_t system_id, u
  */
 static inline uint16_t mavlink_msg_command_int_pack_chan(uint32_t system_id, uint8_t component_id, uint8_t chan,
                                mavlink_message_t* msg,
-                                   uint32_t target_system,uint8_t target_component,uint16_t command,uint8_t current,uint8_t autocontinue,float param1,float param2,float param3,float param4,int32_t x,int32_t y,float z)
+                                   uint32_t target_system,uint8_t target_component,uint8_t frame,uint16_t command,uint8_t current,uint8_t autocontinue,float param1,float param2,float param3,float param4,int32_t x,int32_t y,float z)
 {
 #if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
     char buf[MAVLINK_MSG_ID_COMMAND_INT_LEN];
@@ -233,8 +243,9 @@ static inline uint16_t mavlink_msg_command_int_pack_chan(uint32_t system_id, uin
     _mav_put_uint16_t(buf, 28, command);
     _mav_put_uint8_t(buf, 30, mavlink_msg_target_field(target_system));
     _mav_put_uint8_t(buf, 31, target_component);
-    _mav_put_uint8_t(buf, 32, current);
-    _mav_put_uint8_t(buf, 33, autocontinue);
+    _mav_put_uint8_t(buf, 32, frame);
+    _mav_put_uint8_t(buf, 33, current);
+    _mav_put_uint8_t(buf, 34, autocontinue);
 
         memcpy(_MAV_PAYLOAD_NON_CONST(msg), buf, MAVLINK_MSG_ID_COMMAND_INT_LEN);
 #else
@@ -249,6 +260,7 @@ static inline uint16_t mavlink_msg_command_int_pack_chan(uint32_t system_id, uin
     packet.command = command;
     packet.target_system = mavlink_msg_target_field(target_system);
     packet.target_component = target_component;
+    packet.frame = frame;
     packet.current = current;
     packet.autocontinue = autocontinue;
 
@@ -269,7 +281,7 @@ static inline uint16_t mavlink_msg_command_int_pack_chan(uint32_t system_id, uin
  */
 static inline uint16_t mavlink_msg_command_int_encode(uint32_t system_id, uint8_t component_id, mavlink_message_t* msg, const mavlink_command_int_t* command_int)
 {
-    return mavlink_msg_command_int_pack(system_id, component_id, msg, command_int->target_system, command_int->target_component, command_int->command, command_int->current, command_int->autocontinue, command_int->param1, command_int->param2, command_int->param3, command_int->param4, command_int->x, command_int->y, command_int->z);
+    return mavlink_msg_command_int_pack(system_id, component_id, msg, command_int->target_system, command_int->target_component, command_int->frame, command_int->command, command_int->current, command_int->autocontinue, command_int->param1, command_int->param2, command_int->param3, command_int->param4, command_int->x, command_int->y, command_int->z);
 }
 
 /**
@@ -283,7 +295,7 @@ static inline uint16_t mavlink_msg_command_int_encode(uint32_t system_id, uint8_
  */
 static inline uint16_t mavlink_msg_command_int_encode_chan(uint32_t system_id, uint8_t component_id, uint8_t chan, mavlink_message_t* msg, const mavlink_command_int_t* command_int)
 {
-    return mavlink_msg_command_int_pack_chan(system_id, component_id, chan, msg, command_int->target_system, command_int->target_component, command_int->command, command_int->current, command_int->autocontinue, command_int->param1, command_int->param2, command_int->param3, command_int->param4, command_int->x, command_int->y, command_int->z);
+    return mavlink_msg_command_int_pack_chan(system_id, component_id, chan, msg, command_int->target_system, command_int->target_component, command_int->frame, command_int->command, command_int->current, command_int->autocontinue, command_int->param1, command_int->param2, command_int->param3, command_int->param4, command_int->x, command_int->y, command_int->z);
 }
 
 /**
@@ -297,7 +309,7 @@ static inline uint16_t mavlink_msg_command_int_encode_chan(uint32_t system_id, u
  */
 static inline uint16_t mavlink_msg_command_int_encode_status(uint32_t system_id, uint8_t component_id, mavlink_status_t* _status, mavlink_message_t* msg, const mavlink_command_int_t* command_int)
 {
-    return mavlink_msg_command_int_pack_status(system_id, component_id, _status, msg,  command_int->target_system, command_int->target_component, command_int->command, command_int->current, command_int->autocontinue, command_int->param1, command_int->param2, command_int->param3, command_int->param4, command_int->x, command_int->y, command_int->z);
+    return mavlink_msg_command_int_pack_status(system_id, component_id, _status, msg,  command_int->target_system, command_int->target_component, command_int->frame, command_int->command, command_int->current, command_int->autocontinue, command_int->param1, command_int->param2, command_int->param3, command_int->param4, command_int->x, command_int->y, command_int->z);
 }
 
 /**
@@ -306,6 +318,7 @@ static inline uint16_t mavlink_msg_command_int_encode_status(uint32_t system_id,
  *
  * @param target_system  System ID
  * @param target_component  Component ID
+ * @param frame  The coordinate system of the COMMAND.
  * @param command  The scheduled action for the mission item.
  * @param current  Not used.
  * @param autocontinue  Not used (set 0).
@@ -319,7 +332,7 @@ static inline uint16_t mavlink_msg_command_int_encode_status(uint32_t system_id,
  */
 #ifdef MAVLINK_USE_CONVENIENCE_FUNCTIONS
 
-static inline void mavlink_msg_command_int_send(mavlink_channel_t chan, uint32_t target_system, uint8_t target_component, uint16_t command, uint8_t current, uint8_t autocontinue, float param1, float param2, float param3, float param4, int32_t x, int32_t y, float z)
+static inline void mavlink_msg_command_int_send(mavlink_channel_t chan, uint32_t target_system, uint8_t target_component, uint8_t frame, uint16_t command, uint8_t current, uint8_t autocontinue, float param1, float param2, float param3, float param4, int32_t x, int32_t y, float z)
 {
 #if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
     char buf[MAVLINK_MSG_ID_COMMAND_INT_LEN];
@@ -333,8 +346,9 @@ static inline void mavlink_msg_command_int_send(mavlink_channel_t chan, uint32_t
     _mav_put_uint16_t(buf, 28, command);
     _mav_put_uint8_t(buf, 30, mavlink_msg_target_field(target_system));
     _mav_put_uint8_t(buf, 31, target_component);
-    _mav_put_uint8_t(buf, 32, current);
-    _mav_put_uint8_t(buf, 33, autocontinue);
+    _mav_put_uint8_t(buf, 32, frame);
+    _mav_put_uint8_t(buf, 33, current);
+    _mav_put_uint8_t(buf, 34, autocontinue);
 
     _mav_finalize_message_chan_send_target(chan, MAVLINK_MSG_ID_COMMAND_INT, buf, MAVLINK_MSG_ID_COMMAND_INT_MIN_LEN, MAVLINK_MSG_ID_COMMAND_INT_LEN, MAVLINK_MSG_ID_COMMAND_INT_CRC, target_system);
 #else
@@ -349,6 +363,7 @@ static inline void mavlink_msg_command_int_send(mavlink_channel_t chan, uint32_t
     packet.command = command;
     packet.target_system = mavlink_msg_target_field(target_system);
     packet.target_component = target_component;
+    packet.frame = frame;
     packet.current = current;
     packet.autocontinue = autocontinue;
 
@@ -364,7 +379,7 @@ static inline void mavlink_msg_command_int_send(mavlink_channel_t chan, uint32_t
 static inline void mavlink_msg_command_int_send_struct(mavlink_channel_t chan, const mavlink_command_int_t* command_int)
 {
 #if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
-    mavlink_msg_command_int_send(chan, command_int->target_system, command_int->target_component, command_int->command, command_int->current, command_int->autocontinue, command_int->param1, command_int->param2, command_int->param3, command_int->param4, command_int->x, command_int->y, command_int->z);
+    mavlink_msg_command_int_send(chan, command_int->target_system, command_int->target_component, command_int->frame, command_int->command, command_int->current, command_int->autocontinue, command_int->param1, command_int->param2, command_int->param3, command_int->param4, command_int->x, command_int->y, command_int->z);
 #else
     _mav_finalize_message_chan_send(chan, MAVLINK_MSG_ID_COMMAND_INT, (const char *)command_int, MAVLINK_MSG_ID_COMMAND_INT_MIN_LEN, MAVLINK_MSG_ID_COMMAND_INT_LEN, MAVLINK_MSG_ID_COMMAND_INT_CRC);
 #endif
@@ -378,7 +393,7 @@ static inline void mavlink_msg_command_int_send_struct(mavlink_channel_t chan, c
   is usually the receive buffer for the channel, and allows a reply to an
   incoming message with minimum stack space usage.
  */
-static inline void mavlink_msg_command_int_send_buf(mavlink_message_t *msgbuf, mavlink_channel_t chan,  uint32_t target_system, uint8_t target_component, uint16_t command, uint8_t current, uint8_t autocontinue, float param1, float param2, float param3, float param4, int32_t x, int32_t y, float z)
+static inline void mavlink_msg_command_int_send_buf(mavlink_message_t *msgbuf, mavlink_channel_t chan,  uint32_t target_system, uint8_t target_component, uint8_t frame, uint16_t command, uint8_t current, uint8_t autocontinue, float param1, float param2, float param3, float param4, int32_t x, int32_t y, float z)
 {
 #if MAVLINK_NEED_BYTE_SWAP || !MAVLINK_ALIGNED_FIELDS
     char *buf = (char *)msgbuf;
@@ -392,8 +407,9 @@ static inline void mavlink_msg_command_int_send_buf(mavlink_message_t *msgbuf, m
     _mav_put_uint16_t(buf, 28, command);
     _mav_put_uint8_t(buf, 30, mavlink_msg_target_field(target_system));
     _mav_put_uint8_t(buf, 31, target_component);
-    _mav_put_uint8_t(buf, 32, current);
-    _mav_put_uint8_t(buf, 33, autocontinue);
+    _mav_put_uint8_t(buf, 32, frame);
+    _mav_put_uint8_t(buf, 33, current);
+    _mav_put_uint8_t(buf, 34, autocontinue);
 
     _mav_finalize_message_chan_send_target(chan, MAVLINK_MSG_ID_COMMAND_INT, buf, MAVLINK_MSG_ID_COMMAND_INT_MIN_LEN, MAVLINK_MSG_ID_COMMAND_INT_LEN, MAVLINK_MSG_ID_COMMAND_INT_CRC, target_system);
 #else
@@ -408,6 +424,7 @@ static inline void mavlink_msg_command_int_send_buf(mavlink_message_t *msgbuf, m
     packet->command = command;
     packet->target_system = mavlink_msg_target_field(target_system);
     packet->target_component = target_component;
+    packet->frame = frame;
     packet->current = current;
     packet->autocontinue = autocontinue;
 
@@ -432,6 +449,16 @@ static inline uint8_t mavlink_msg_command_int_get_target_component(const mavlink
 }
 
 /**
+ * @brief Get field frame from command_int message
+ *
+ * @return  The coordinate system of the COMMAND.
+ */
+static inline uint8_t mavlink_msg_command_int_get_frame(const mavlink_message_t* msg)
+{
+    return _MAV_RETURN_uint8_t(msg,  32);
+}
+
+/**
  * @brief Get field command from command_int message
  *
  * @return  The scheduled action for the mission item.
@@ -448,7 +475,7 @@ static inline uint16_t mavlink_msg_command_int_get_command(const mavlink_message
  */
 static inline uint8_t mavlink_msg_command_int_get_current(const mavlink_message_t* msg)
 {
-    return _MAV_RETURN_uint8_t(msg,  32);
+    return _MAV_RETURN_uint8_t(msg,  33);
 }
 
 /**
@@ -458,7 +485,7 @@ static inline uint8_t mavlink_msg_command_int_get_current(const mavlink_message_
  */
 static inline uint8_t mavlink_msg_command_int_get_autocontinue(const mavlink_message_t* msg)
 {
-    return _MAV_RETURN_uint8_t(msg,  33);
+    return _MAV_RETURN_uint8_t(msg,  34);
 }
 
 /**
@@ -550,6 +577,7 @@ static inline void mavlink_msg_command_int_decode(const mavlink_message_t* msg, 
     command_int->command = mavlink_msg_command_int_get_command(msg);
     command_int->target_system = _MAV_RETURN_uint8_t(msg, 30);
     command_int->target_component = mavlink_msg_command_int_get_target_component(msg);
+    command_int->frame = mavlink_msg_command_int_get_frame(msg);
     command_int->current = mavlink_msg_command_int_get_current(msg);
     command_int->autocontinue = mavlink_msg_command_int_get_autocontinue(msg);
     if (msg->incompat_flags & MAVLINK_IFLAG_TARGET32) {

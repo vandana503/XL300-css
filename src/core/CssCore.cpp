@@ -287,17 +287,16 @@ void CssCore::receive(const Inputs &in, Outputs &o, int &exchanges)
                 exchanges += m.rocHeartbeats;
             for (const Bytes &f : m.replies)
                 sendRaw(p.channel, f, o); // acknowledgements of ROC commands are link control traffic, not user data
-            for (const MavlinkGateway::UplinkAdu &u : m.uplink)
-            {
-                if (!lastPermit_.rx[static_cast<size_t>(u.priority)])
+            for (const std::vector<MavlinkGateway::UplinkAdu> *list : {&m.uplink, &m.tbssOperations}) // TBSS_OPERATION goes to the TMS like every other ROC command
+                for (const MavlinkGateway::UplinkAdu &u : *list)
                 {
-                    o.records.push_back("ROC command discarded: class P" + std::to_string(static_cast<int>(u.priority)) + " not permitted in " + toName(stage_));
-                    continue;
+                    if (!lastPermit_.rx[static_cast<size_t>(u.priority)])
+                    {
+                        o.records.push_back("ROC command discarded: class P" + std::to_string(static_cast<int>(u.priority)) + " not permitted in " + toName(stage_));
+                        continue;
+                    }
+                    o.uplink.push_back({u.messageId, u.priority, p.channel, u.authenticated, Bytes(u.text.begin(), u.text.end())});
                 }
-                const Bytes text(u.text.begin(), u.text.end());
-                if (!routeTbss(u.messageId, true, p.channel, u.authenticated, text, in, o)) // a TBSS command goes to the PCS, not to the TMS
-                    o.uplink.push_back({u.messageId, u.priority, p.channel, u.authenticated, text});
-            }
             for (const std::string &rec : m.records)
                 o.records.push_back("MAVLINK " + rec);
             if (m.badSignatures)
@@ -340,9 +339,7 @@ void CssCore::receive(const Inputs &in, Outputs &o, int &exchanges)
                 o.records.push_back("RX discarded: class P" + std::to_string(pr) + " not permitted in " + toName(stage_));
                 break;
             }
-            const bool authenticated = isWireless(p.channel) || !cfg_.ethernetBypass;
-            if (!routeTbss(r.messageId, false, p.channel, authenticated, r.payload, in, o)) // a ROC TBSS command (JSON) goes to the PCS, not to the TMS
-                o.uplink.push_back({r.messageId, r.priority, p.channel, authenticated, r.payload});
+            o.uplink.push_back({r.messageId, r.priority, p.channel, isWireless(p.channel) || !cfg_.ethernetBypass, r.payload});
             if (r.ackRequired)
             {
                 Bytes raw;
@@ -756,36 +753,18 @@ void CssCore::ingestRequests(const Inputs &in, Outputs &o)
         event(o, 1, "security", "TX_ISSUER_REJECT", "outgoing data from " + who + " rejected: only the TMS may submit (SRS-COM-FUN-001)");
     }
     for (const TxRequest &r : in.requests)
-        submitRequest(r, in, o);
-    // units of css itself: the PCS answers to the ROC TBSS commands and the TBSS telemetry (CR-DDS-42); richer on a MAVLink channel (Wi-Fi, RF mesh)
-    std::vector<TbssRoc::Unit> units;
-    tbss_.step(in, active_ >= 0 && isMav(static_cast<Chan>(active_)), units, o.records);
-    for (TbssRoc::Unit &u : units)
-    {
-        TxRequest r;
-        r.messageId = nextLocalId_++;
-        if (nextLocalId_ < 0xC0000001u)
-            nextLocalId_ = 0xC0000001u;
-        r.priority = static_cast<int>(u.priority);
-        r.payload.assign(u.json.begin(), u.json.end());
-        submitRequest(r, in, o);
-    }
-}
-
-void CssCore::submitRequest(const TxRequest &r, const Inputs &in, Outputs &o)
-{
     {
         if (r.priority < 0 || r.priority > 3)
         {
             pipe_.submit(r.messageId, r.priority, r.ackRequired, r.payload, o.records); // counts and logs the rejection (SRS-COM-FUN-002)
             event(o, 1, "comms", "TX_BAD_PRIORITY", "message " + std::to_string(r.messageId) + " rejected: priority class outside P0..P3");
-            return;
+            continue;
         }
         if (r.windowEndUs && in.nowUs > r.windowEndUs) // allowed window already over
         {
             if (r.ackRequired)
                 o.deliveries.push_back({r.messageId, static_cast<Prio>(r.priority), Delivery::Expired, Chan::Satcom, 0});
-            return;
+            continue;
         }
         // a periodic report replaces an older one of its type that is still waiting (not acknowledged ones, not events)
         std::string key;
@@ -827,24 +806,6 @@ void CssCore::submitRequest(const TxRequest &r, const Inputs &in, Outputs &o)
         else if (!held && !key.empty())
             pipe_.setKey(r.messageId, key);
     }
-}
-
-// A ROC command that is a TBSS command (payload schema 9.1) becomes a TbssRequest for the PCS (CR-DDS-42, DEC-46); true = it is not for the TMS
-bool CssCore::routeTbss(uint32_t messageId, bool mavlink, Chan c, bool authenticated, const Bytes &payload, const Inputs &in, Outputs &o)
-{
-    const TbssRoc::Parsed p = tbss_.fromRoc(messageId, mavlink, c, authenticated, payload, in.nowMs, in.nowUs);
-    if (!p.tbss)
-        return false;
-    if (p.forward)
-    {
-        o.tbssRequests.push_back(p.request);
-        o.records.push_back(std::string("ROC TBSS command ") + tbssCommandName(p.request.kind) + (p.request.kind == 1 ? " section " + std::to_string(p.request.section) : "") +
-                            " (message " + std::to_string(messageId) + ", class P" + std::to_string(static_cast<int>(p.request.priority)) + ", " + toName(c) +
-                            (authenticated ? "" : ", NOT authenticated") + ") to the PCS as request " + std::to_string(p.request.commandId));
-    }
-    else
-        o.records.push_back("ROC TBSS command (message " + std::to_string(messageId) + ") refused by css: " + std::string(payload.begin(), payload.end()));
-    return true;
 }
 
 void CssCore::deliveryTimers(const Inputs &in, Outputs &o, bool &failed)
@@ -1008,9 +969,8 @@ void CssCore::transmit(const Inputs &in, Outputs &o)
                 sendRaw(c, f, o);
             if (!d.note.empty())
                 o.records.push_back(d.note);
-            if (!d.mapped && unmappedCount_[d.type]++ % 100 == 0) // the first unit of a type, then every 100th (TBSS telemetry comes every few seconds)
-                o.records.push_back("unit " + std::to_string(id) + " (" + (d.type.empty() ? "not JSON" : d.type) + ") has no MAVLink message in the dialect: not sent on " + toName(c) +
-                                    (d.type.rfind("TBSS_", 0) == 0 ? " (OP-CSS-26)" : " (OP-CSS-13)") + ", " + std::to_string(unmappedCount_[d.type]) + " so far");
+            if (!d.mapped)
+                o.records.push_back("unit " + std::to_string(id) + " (" + (d.type.empty() ? "not JSON" : d.type) + ") has no MAVLink message in the dialect: not sent on " + toName(c) + " (OP-CSS-13)");
             auto it = tracks_.find(id);
             if (it != tracks_.end())
             {

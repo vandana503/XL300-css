@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # css_tester self test, in the SDK image: css + tester, a scripted session through the JSON protocol, checks on the state lines.
-#   docker run --rm -e OUT=/out -v "<css>:/src:ro" -v "<css>/tests/results:/out" ghcr.io/lnt-pes-ums/xl300-sdk:3.12.0-1 bash /src/tools/css_tester/selftest.sh > <css>/tests/results/selftest_checks.log
+#   docker run --rm -e OUT=/out -v "<css>:/src:ro" -v "<css>/tests/results:/out" ghcr.io/lnt-pes-ums/xl300-sdk:3.10.0-1 bash /src/tools/css_tester/selftest.sh > <css>/tests/results/selftest_checks.log
 # Takes about 3 minutes (the LoC stages run on the bench timers: T_LOC_1 20 s, T_LOC_2 60 s, T_HB 5 s).
 set -u
 B=/tmp/tb; OUT=${OUT:-/tmp/selftest}

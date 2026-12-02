@@ -1,4 +1,5 @@
 #pragma once
+#include "core/PlatformSim.hpp"
 #include "core/Types.hpp"
 
 #include <optional>
@@ -37,6 +38,9 @@ struct AppConfig
 {
     CssConfig core;
     DriverConfig drivers;
+    // "platform_sim": the TMS, the trim and ballast system, the SES, the PC and the navigation simulated inside css (core/PlatformSim.hpp).
+    // Off by default; CSS_PLATFORM_SIM=1 / 0 overrides "enabled". Use it instead of tools/css_tester, not together with it.
+    PlatformSimConfig platform;
 };
 
 // the driver of a channel: "sim", "none", "mavlink" or "usbl" (see above)

@@ -16,7 +16,7 @@ code,pre { background:var(--card); border-radius:4px; font-size:13px; } code { p
 </head>
 <body>
 <h1>css - how the Communication Subsystem works</h1>
-<p><small>Created 29 Oct 2026, updated 28 Nov 2026 · USW · SAD UMS-SAD-003 R00 V10, SRS-COM-*, contract xl300-dds-v3 3.12.0. This page describes the code in <code>src/core</code>; the requirement status is in the README.</small></p>
+<p><small>Created 29 Oct 2026, updated 11 Nov 2026 · USW · SAD UMS-SAD-003 R00 V10, SRS-COM-*, contract xl300-dds-v3 3.10.1. This page describes the code in <code>src/core</code>; the requirement status is in the README.</small></p>
 
 <h2>1. One cycle</h2>
 <p>css runs the same cycle on every replica (css_a, css_b, css_c) every 100 ms: take what arrived on every reader, make <b>one</b> call of <code>CssCore::step</code>, publish what is due. Only the ACTIVE replica writes to the bus. The core has no DDS, no clock and no thread: time comes in as a steady millisecond tick (supervision, timers) and as UTC microseconds (windows, sample times).</p>
@@ -91,20 +91,12 @@ drain readers -> channel metrics (assess) -> comms_schedule (apply) -> SES overr
 <p>The class of an item follows what is lost at the ROC when it is missing. The permit decides what still flows: nominal P0..P3, after LoC-T1 P0 and P1, after LoC-T2 / T3 and under an override P0; reception of P0 and P1 is always on. The TMS sends every item it considers useful for the ROC; css forwards what the ROC XML covers and counts the rest (OP-CSS-13).</p>
 <table>
 <tr><th>Class</th><th>Items (TMS to ROC)</th><th>Items (ROC to TMS)</th></tr>
-<tr><td>P0 Safety</td><td>EMERGENCY, ALARM (critical fault), POS (last known position), link heartbeat, results of P0 commands</td><td>STOP_BALLAST (to the PCS); ABORT, SHUTDOWN, DROP_WEIGHT ideally</td></tr>
-<tr><td>P1 C2</td><td>CMD_RESULT, EVENT, the vehicle picture (STATUS, ENERGY, PHASE, WAYPOINT = OVERVIEW_DATA), TBSS_STATE, TBSS_EVENT from DEGRADED</td><td>SET_MODE, START, HOLD, FLOAT, SURFACE, GOTO, SEMI_AUTO, and today ABORT, SHUTDOWN, DROP_WEIGHT; BALLAST, DEBALLAST, VBT_* and RESET_TBSS (to the PCS)</td></tr>
-<tr><td>P2 Payload</td><td>HEALTH, PROPULSION, CONTACT, SUMMARY, TBSS_PUMPS, TBSS_VALVES, TBSS_TANKS, other TBSS_EVENT</td><td></td></tr>
+<tr><td>P0 Safety</td><td>EMERGENCY, ALARM (critical fault), POS (last known position), link heartbeat, results of P0 commands</td><td>none today (ABORT, SHUTDOWN, DROP_WEIGHT ideally)</td></tr>
+<tr><td>P1 C2</td><td>CMD_RESULT, EVENT, the vehicle picture (STATUS, ENERGY, PHASE, WAYPOINT = OVERVIEW_DATA)</td><td>SET_MODE, START, HOLD, FLOAT, SURFACE, GOTO, SEMI_AUTO, and today ABORT, SHUTDOWN, DROP_WEIGHT</td></tr>
+<tr><td>P2 Payload</td><td>HEALTH, PROPULSION, CONTACT, SUMMARY</td><td></td></tr>
 <tr><td>P3 Maintenance</td><td>FILE / LOG</td><td>MISSION_LOAD (FTP)</td></tr>
 </table>
-<p>The payload schema (reports, results, commands, rates by channel, DDS sources, narrow-channel reports) is <code>docs/TMS_PAYLOADS.md</code>; the reasoning, assumptions and the change requests for the ROC XML and the DDS contract are in <code>docs/XL300-CSS-RPT-001 R00 Draft D04</code>.</p>
-<h2>8. ROC TBSS path (CR-DDS-42, DEC-46)</h2>
-<p>The ROC TBSS commands go ROC &lt;-&gt; css &lt;-&gt; PCS -&gt; TBSS; the TMS is not in the path (decision of 26 Nov 2026). <code>TbssRoc</code> (<code>src/core/TbssRoc.cpp</code>) sits in the receive path of the core: a ROC command whose <code>cmd</code> is BALLAST, DEBALLAST, VBT_WATER_IN, VBT_WATER_OUT, VBT_NOSE_UP, VBT_NOSE_DOWN, STOP_BALLAST or RESET_TBSS (from the gateway: COMMAND_LONG <code>tbss_command_id</code>, or from a unified packet) is taken out of the uplink to the TMS and published as <code>comms.TbssRequest</code> on <code>xl300/comms/tbss_request</code> (issuer COMMS, expiry, kind, MBT group, channel, authenticated; STOP_BALLAST P0, the others P1). The receive permit of its class applies as for every ROC command.</p>
-<table>
-<tr><th>Step</th><th>What css does</th></tr>
-<tr><td>PCS answer</td><td><code>xl300/pcs/command_status</code> with issuer COMMS and topic <code>xl300/comms/tbss_request</code>: RECEIVED / ACCEPTED / EXECUTING give IN_PROGRESS (progress of the operation, TBSS state + 1 in <code>result_param2</code>), COMPLETED gives ACCEPTED, REJECTED gives DENIED with the PCS reason, the others FAILED. The answer is a unit of css itself in the queue (class of the command) and becomes COMMAND_ACK in the gateway.</td></tr>
-<tr><td>Long operations</td><td>While <code>xl300/tbss/state</code> shows the operation running, an IN_PROGRESS follows every change of state, sub-state or stage and every half command time-out, so the ROC command stays open past <code>command_timeout_s</code>. Without a final answer the gateway answers FAILED after the time-out.</td></tr>
-<tr><td>Telemetry</td><td>TBSS_STATE (P1), TBSS_PUMPS, TBSS_VALVES, TBSS_TANKS (P2), TBSS_EVENT (P1 from DEGRADED) from the TBSS topics. MAVLink channel active: on change and every <code>tbss.refresh_s</code> / <code>idle_refresh_s</code>; slow channel: state changes and alerts only. The ROC dialect has no TBSS message (OP-CSS-26), so on Wi-Fi / RF mesh the items are logged and not sent; the ROC sees the TBSS state in COMMAND_ACK.</td></tr>
-</table>
+<p>The payload schema (reports, results, commands, rates by channel, DDS sources, narrow-channel reports) is <code>docs/TMS_PAYLOADS.md</code>; the reasoning, assumptions and the change requests for the ROC XML and the DDS contract are in <code>docs/XL300-CSS-RPT-001 R00 Draft D03</code>.</p>
 <div class="note">Where the code is not final: the cipher is a placeholder, SATCOM and 4G are simulated and have no ROC link protocol yet, the MAVLink link is verified with an independent encoder but not yet with the real ROC, and authentication of the SES is the writer source on the safety partition. See <code>OPEN_POINTS.md</code>.</div>
 </body>
 </html>

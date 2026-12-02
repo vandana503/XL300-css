@@ -7,7 +7,6 @@
 //   SES adapter   override latch      emergency channel sequence, P0 emergency transmission, release
 #include "MavlinkGateway.hpp"
 #include "Pipeline.hpp"
-#include "TbssRoc.hpp"
 #include "Types.hpp"
 
 #include <optional>
@@ -56,9 +55,6 @@ class CssCore
     uint64_t replacedReports_ = 0;
     std::unique_ptr<MavlinkGateway> gw_; // the ROC link protocol of the Mavlink channels
     bool isMav(Chan c) const { return gw_ && cfg_.link[static_cast<size_t>(c)] == Link::Mavlink; }
-    TbssRoc tbss_{cfg_};                  // ROC TBSS commands to the PCS and the TBSS telemetry (CR-DDS-42)
-    uint32_t nextLocalId_ = 0xC0000001u;  // units of css itself (PCS answers, TBSS telemetry) in the transmit queue
-    std::map<std::string, uint64_t> unmappedCount_; // per unit type without a MAVLink message, for the log
 
     bool started_ = false;
     uint64_t startMs_ = 0, lastMs_ = 0, cycleStartUs_ = 0;
@@ -141,8 +137,6 @@ class CssCore
     void emergencySequence(const Inputs &in, Outputs &o);
     void requestPower(Chan c, bool on, const char *reason, uint64_t nowMs, Outputs &o, uint64_t minGapMs = 5000);
     void ingestRequests(const Inputs &in, Outputs &o);
-    void submitRequest(const TxRequest &r, const Inputs &in, Outputs &o);
-    bool routeTbss(uint32_t messageId, bool mavlink, Chan c, bool authenticated, const Bytes &payload, const Inputs &in, Outputs &o);
     void deliveryTimers(const Inputs &in, Outputs &o, bool &failed);
     void heartbeat(const Inputs &in, Outputs &o, bool run);
     void transmit(const Inputs &in, Outputs &o);

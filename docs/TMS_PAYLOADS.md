@@ -1,6 +1,6 @@
-# css ↔ TMS / ROC payloads (JSON schema, version 2, draft D04)
+# css ↔ TMS payloads (JSON schema, version 2, draft D03)
 
-The DDS topics between the TMS and css carry an opaque byte string (`payload`, at most 4096 bytes). On the MAVLink channels (Wi-Fi, Ethernet, RF_MESH) css translates that payload to and from the MAVLink messages of the ROC, so the payload has a structure that both sides must follow. This document is that structure. Sections 1 to 7 describe what `src/core/MavlinkGateway.cpp` does today. Sections 8 (priority classes), 9 (reports that the TMS sends although the ROC XML has no message for them) and 10 (narrow channels, first version) are the agreed design for the TMS side; section 12 (draft D04, 28 Nov 2026) adds the ROC TBSS commands and the TBSS telemetry, which go between the ROC and the PCS through css without the TMS (CR-DDS-42, DEC-46); the reasoning, the assumptions and the change requests for the ROC XML and the DDS contract are in the report XL300-CSS-RPT-001.
+The DDS topics between the TMS and css carry an opaque byte string (`payload`, at most 4096 bytes). On the MAVLink channels (Wi-Fi, Ethernet, RF_MESH) css translates that payload to and from the MAVLink messages of the ROC, so the payload has a structure that both sides must follow. This document is that structure. Sections 1 to 7 describe what `src/core/MavlinkGateway.cpp` does today. Sections 8 (priority classes), 9 (reports that the TMS sends although the ROC XML has no message for them) and 10 (narrow channels, first version) are the agreed design for the TMS side; the reasoning, the assumptions and the change requests for the ROC XML and the DDS contract are in the report XL300-CSS-RPT-001.
 
 **Status.** The schema is not part of the DDS contract: the contract says "Application data unit", nothing more. It is documented here so that the TMS and css teams work from one description until the payloads become typed topics in the contract (see section 11). Treat a change of this document like a change of the contract: both sides are rebuilt and tested.
 
@@ -277,65 +277,3 @@ Each report is under 110 bytes. The field choice, the rates (section 8.4) and an
 ## 11. Next step: typed topics
 
 JSON in a byte string is hard to track: no field is visible in the IDL, a typo only shows at run time, and the units are in prose. The planned replacement is typed contract topics for the same content: a report topic per type (`overview`, `health`, `propulsion`) and a command topic with a typed command and a typed result, with units and bounds in the model like every other topic of `xl300-dds-v3`. css would map the typed fields to MAVLink exactly as above, and the TMS would stay free of MAVLink. The key names and units in this document are chosen so that they can become the field names of that contract. The decision and the contract change (CR-DDS) are open.
-
-## 12. ROC TBSS commands and TBSS telemetry (draft D04, CR-DDS-42 / 43, DEC-46)
-
-Decision of 26 Nov 2026: the ROC TBSS commands go **ROC <-> css <-> PCS -> TBSS**, the TMS is not in the path. The ROC uses Wi-Fi and the RF mesh for them; the slow links (SATCOM, cellular, acoustic) are a css / TMS / PCS matter. css translates the command into the typed request `comms.TbssRequest` on `xl300/comms/tbss_request` (contract 3.12.0); the PCS gates it (only in its mode OM-13, or DEBALLAST and STOP in emergency mode) and answers on `xl300/pcs/command_status`; css returns that answer to the ROC. css itself sends the TBSS telemetry items below (they do not come from the TMS). Code: `src/core/TbssRoc.cpp`; tests TC-CSS-T-01 .. T-14, M-70 .. M-73.
-
-### 12.1 Commands, ROC to PCS (`"cmd"`)
-
-| `cmd` | Class | Keys | TbssRequestKind | MAVLink (proposal, OP-CSS-26) |
-|---|---|---|---|---|
-| `BALLAST` | P1 | - | BALLAST | COMMAND_LONG 50195, param2 = 1 |
-| `DEBALLAST` | P1 | `section` 0 .. 4 (MBT group, 0 = all; default 0) | DEBALLAST, `section_id` | param2 = 2, param3 = MBT group |
-| `VBT_WATER_IN` | P1 | - | VBT_WATER_IN | param2 = 3 |
-| `VBT_WATER_OUT` | P1 | - | VBT_WATER_OUT | param2 = 4 |
-| `VBT_NOSE_UP` | P1 | - | VBT_NOSE_UP | param2 = 5 |
-| `VBT_NOSE_DOWN` | P1 | - | VBT_NOSE_DOWN | param2 = 6 |
-| `STOP_BALLAST` (alias `STOP_TBSS`) | **P0** | - | STOP | param2 = 7 |
-| `RESET_TBSS` (alias `RESET_BALLAST`) | P1 | - | RESET | param2 = 8 |
-
-- Class: STOP_BALLAST is P0 like the stop of a safety action (CR-CSS-01 / OP-CSS-19 context): never discarded, allowed in every LoC stage and under an SES override; the others are P1.
-- `TbssRequest` fields: `command.command_id` = the uplink message id (a unified packet gets its own id from 0xA0000001), `command.issuer` = COMMS, `command.expiry_time_us` = reception + `tbss.request_expiry_s` (10 s), `kind`, `section_id` (DEBALLAST only, else 0), `channel` (receiving channel), `authenticated` (as for the TMS commands: the PCS rejects an unauthenticated request with NOT_AUTHENTICATED), `priority`.
-- css refuses before the PCS (CMD_RESULT REFUSED, COMMAND_ACK DENIED): a DEBALLAST `section` outside 0 .. 4, a MAVLink request outside 1 .. 8. With `tbss.enabled` false every TBSS command is answered UNSUPPORTED.
-- A TBSS command is never delivered to the TMS on `xl300/comms/uplink`. The same JSON in a unified packet (SATCOM, cellular, acoustic) is translated the same way.
-- MAVLink: the ROC dialect has no TBSS command. css takes `COMMAND_LONG` with the command id `mavlink.tbss_command_id` (50195 proposed; param1 time_unix_usec as the other XL300 commands, param2 the request, param3 the MBT group) until the ROC team adds it to `common.xml` (OP-CSS-26).
-
-### 12.2 Answer of the PCS, to the ROC (`CMD_RESULT`, section 3)
-
-| `xl300/pcs/command_status.state` | `result` | MAVLink COMMAND_ACK | Open |
-|---|---|---|---|
-| RECEIVED, ACCEPTED, EXECUTING | `IN_PROGRESS` (+ `progress`) | IN_PROGRESS, progress 0 .. 100 or 255 | yes |
-| COMPLETED | `COMPLETED` | ACCEPTED | no |
-| REJECTED | `REFUSED`, `detail` = PCS reason (NOT_PERMITTED, EXPIRED, NOT_AUTHENTICATED, INVALID, TBSS_REJECTED ...) | DENIED | no |
-| TIMED_OUT | `TIMED_OUT` | FAILED | no |
-| FAILED, CANCELLED, SUPERSEDED, OVERRIDDEN_BY_SES | `FAILED`, `detail` = state and reason | FAILED | no |
-
-Example: `{"t":"CMD_RESULT","msg":12,"cmd":"BALLAST","result":"IN_PROGRESS","tbss_state":"MBT_BALLAST","result_param2":5,"progress":25}`
-
-- `progress`: MBT_BALLAST `100 * (stage - 1) / stage_count`; a VBT operation `100 * run_time_s / run_time_limit_s` (at most 99); left out when not known.
-- `result_param2` (COMMAND_ACK.result_param2): the TBSS state `TbssStateKind + 1` (1 POWER_ON_RESET, 3 IDLE, 4 FAULT, 5 MBT_BALLAST .. 12 SES_OVERRIDE; 0 unknown). This is the only TBSS state the ROC can show with the dialect of today (proposal, OP-CSS-26).
-- While the TBSS runs the operation css repeats `IN_PROGRESS` on every change of state, sub-state or stage and every half `mavlink.command_timeout_s`, so a ballast or a VBT run longer than the command time-out stays open; COMPLETED / REFUSED / FAILED closes it. Without a final answer, and once the TBSS no longer runs the operation, the gateway answers FAILED after the time-out.
-- Class of the answer: that of the command (P0 for STOP_BALLAST, else P1).
-
-### 12.3 TBSS telemetry, css to ROC (`"t"`)
-
-| `t` | Class | Source | Keys |
-|---|---|---|---|
-| `TBSS_STATE` | P1 | `xl300/tbss/state` | `time_us`, `state` (TbssStateKind name), `sub_state` (NONE, STAGE, HELD, VENTS_OPEN, VALVES_MOVING, PUMPING), `stage`, `stage_count`, `reason`, `run_time_s`, `run_time_limit_s` (0.1 s), `ballast_complete`, `ses_dominant`, `outputs_held`, `command_id`, `progress_pct` (when known) |
-| `TBSS_PUMPS` | P2 | `xl300/tbss/pump_state` | `time_us`, `pumps`: [{`id` (1 VBT_Bow_Pump, 2 VBT_Aft_Pump), `state` (STOPPED, RUNNING_IN, RUNNING_OUT, FAULT, UNKNOWN), `flow` (l/min), `current` (A), `power_requested`, `powered`, `valid`}] |
-| `TBSS_VALVES` | P2 | `xl300/tbss/valve_state` | `time_us`, `valves`: [{`id`, `kind` (ValveKind number, 6 VBT_TWO_POSITION), `position`, `commanded` (CLOSED, OPEN, TRANSIT, FAULT, UNKNOWN, WATER_IN, WATER_OUT), `commanded_open`, `valid`}] |
-| `TBSS_TANKS` | P2 | `xl300/tbss/tank_state` | `time_us`, `tanks`: [{`id`, `kind` (MBT, VBT), `level` (%, 0.1), `isolation` (NORMAL, ISOLATED, ISOLATION_FAILED), `valid`}] |
-| `TBSS_EVENT` | P1 from DEGRADED, else P2 | `xl300/tbss/event` | `time_us`, `id`, `severity` (INFO, ADVISORY, DEGRADED, CRITICAL), `category`, `code`, `text`, `active` |
-
-Example: `{"t":"TBSS_STATE","time_us":1795000000000000,"state":"VBT_WATER_IN","sub_state":"PUMPING","stage":0,"stage_count":0,"reason":"","run_time_s":12.3,"run_time_limit_s":60.0,"ballast_complete":false,"ses_dominant":false,"outputs_held":false,"command_id":9,"progress_pct":20}`
-
-Rates:
-- **MAVLink channel active (Wi-Fi, RF mesh):** TBSS_STATE on every change (state, sub-state, stage, reason, flags) and again every `tbss.refresh_s` (5 s) while an operation runs, every `tbss.idle_refresh_s` (30 s) otherwise; TBSS_PUMPS and TBSS_VALVES on a change and with TBSS_STATE; TBSS_TANKS with TBSS_STATE and on an isolation change (the levels move all the time); every TBSS_EVENT.
-- **Slow channel active (SATCOM, cellular, acoustic):** TBSS_STATE only on a change of `state`, `ballast_complete` or `ses_dominant`; TBSS_EVENT from DEGRADED; no pumps, valves, tanks, no refresh (OP-CSS-28).
-- TBSS_STATE, TBSS_PUMPS, TBSS_VALVES and TBSS_TANKS are in `replace_types`: a newer one replaces one that is still waiting. TBSS_EVENT is never replaced. No TBSS_STATE while `xl300/tbss/state` is older than 3.5 s.
-- **MAVLink:** the dialect has no TBSS message, so on Wi-Fi and the RF mesh these items are not sent (logged once per type, then every 100th, "OP-CSS-26"); the ROC sees the TBSS state only in COMMAND_ACK (12.2). Proposed message for the ROC XML: `TBSS_STATUS` (state, sub_state, stage, stage_count, progress, run_time, run_time_limit, ballast_complete, ses_dominant, outputs_held, pump states and power, VBT valve positions, tank levels, reason[64]) and a general alert message for TBSS_EVENT (with ALARM / EVENT of OP-CSS-13). On a unified channel the JSON goes as it is.
-
-### 12.4 Contract notes
-
-- `xl300/tbss/state` lists comms as subscriber (3.12.0). CR-DDS-42 also names `xl300/tbss/event` and the answer on `xl300/pcs/command_status`; the model of 3.12.0 does not list comms as subscriber of `xl300/tbss/event`, `pump_state`, `valve_state`, `tank_state` and `xl300/pcs/command_status`. css reads them all; the subscriber lists are a contract follow-up (OP-CSS-27).

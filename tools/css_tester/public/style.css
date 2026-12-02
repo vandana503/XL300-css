@@ -37,7 +37,7 @@ button.danger { border-color: var(--bad); color: var(--bad); }
 table { border-collapse: collapse; width: 100%; font-size: 12px; }
 th, td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; }
-th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 .faults { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 10px; }
 .faults label { flex-direction: row; align-items: center; gap: 4px; color: var(--text); margin: 0; }
@@ -64,5 +64,3 @@ a.help { font-size: 12px; font-weight: 400; margin-left: 12px; padding: 2px 10px
 a.help:hover { background: var(--accent); color: #fff; }
 @media (prefers-color-scheme: dark) { a.help:hover { color: #0c1218; } }
 [title] { cursor: help; }
-.byline { color: var(--text-dim, #888); font-size: 9px; margin-top: 2px; }
-h1 + .byline { margin-top: -10px; margin-bottom: 10px; }

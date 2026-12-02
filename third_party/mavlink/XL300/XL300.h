@@ -23,7 +23,7 @@ extern "C" {
 #endif
 
 #ifndef MAVLINK_MESSAGE_CRCS
-#define MAVLINK_MESSAGE_CRCS {{0, 50, 9, 9, 0, 0, 0}, {300, 217, 22, 22, 0, 0, 0}, {50151, 218, 186, 186, 0, 0, 0}, {50152, 172, 12, 12, 0, 0, 0}, {50153, 165, 14, 14, 0, 0, 0}, {50154, 246, 9, 9, 0, 0, 0}}
+#define MAVLINK_MESSAGE_CRCS {{0, 50, 9, 9, 0, 0, 0}, {29, 115, 14, 16, 0, 0, 0}, {76, 152, 33, 33, 3, 30, 31}, {77, 143, 3, 10, 3, 8, 9}, {110, 84, 254, 254, 3, 1, 2}, {137, 195, 14, 16, 0, 0, 0}, {181, 157, 30, 30, 0, 0, 0}, {50151, 218, 186, 186, 0, 0, 0}, {50152, 172, 12, 12, 0, 0, 0}, {50153, 165, 14, 14, 0, 0, 0}, {50154, 246, 9, 9, 0, 0, 0}, {50155, 28, 24, 24, 0, 0, 0}, {50156, 98, 10, 10, 0, 0, 0}}
 #endif
 
 #include "../protocol.h"
@@ -34,16 +34,27 @@ extern "C" {
 
 
 /** @brief  */
-#ifndef HAVE_ENUM_AUTONOMY_STATUS
-#define HAVE_ENUM_AUTONOMY_STATUS
-typedef enum AUTONOMY_STATUS
+#ifndef HAVE_ENUM_MAV_XL_MODE
+#define HAVE_ENUM_MAV_XL_MODE
+typedef enum MAV_XL_MODE
 {
-   AUTONOMY_STATUS_UNKNOWN=0, /*  | */
-   AUTONOMY_STATUS_MANUAL=1, /*  | */
-   AUTONOMY_STATUS_AUTONOMOUS=2, /*  | */
-   AUTONOMY_STATUS_STANDBY=3, /*  | */
-   AUTONOMY_STATUS_ENUM_END=4, /*  | */
-} AUTONOMY_STATUS;
+   MAV_STANDBY_MODE=0, /*  | */
+   MAV_AUTO_MODE=1, /*  | */
+   MAV_SEMIAUTO_MODE=2, /*  | */
+   MAV_MANUAL_MODE=3, /*  | */
+   MAV_XL_MODE_ENUM_END=4, /*  | */
+} MAV_XL_MODE;
+#endif
+
+/** @brief  */
+#ifndef HAVE_ENUM_COMMAND_FROM_ROC
+#define HAVE_ENUM_COMMAND_FROM_ROC
+typedef enum COMMAND_FROM_ROC
+{
+   SET_DO_MBT_OPERATION=0, /*  | */
+   SET_DO_VBT_OPERATION=2, /*  | */
+   COMMAND_FROM_ROC_ENUM_END=3, /*  | */
+} COMMAND_FROM_ROC;
 #endif
 
 /** @brief  */
@@ -87,6 +98,63 @@ typedef enum COMPONENT_HEALTH
 } COMPONENT_HEALTH;
 #endif
 
+/** @brief  */
+#ifndef HAVE_ENUM_MBT_OPERATION_SEQUENCE
+#define HAVE_ENUM_MBT_OPERATION_SEQUENCE
+typedef enum MBT_OPERATION_SEQUENCE
+{
+   MBT_OPERATION_SEQUENCE1=0, /*  | */
+   MBT_OPERATION_SEQUENCE2=1, /*  | */
+   MBT_OPERATION_SEQUENCE3=2, /*  | */
+   MBT_OPERATION_SEQUENCE4=3, /*  | */
+   MBT_OPERATION_MANUAL=4, /*  | */
+   MBT_OPERATION_PAIR=5, /*  | */
+   MBT_OPERATION_SEQUENCE_ENUM_END=6, /*  | */
+} MBT_OPERATION_SEQUENCE;
+#endif
+
+/** @brief  */
+#ifndef HAVE_ENUM_MBT_PAIR
+#define HAVE_ENUM_MBT_PAIR
+typedef enum MBT_PAIR
+{
+   MBT_PAIR1=0, /*  | */
+   MBT_PAIR2=1, /*  | */
+   MBT_PAIR3=2, /*  | */
+   MBT_PAIR4=3, /*  | */
+   MBT_PAIR_ENUM_END=4, /*  | */
+} MBT_PAIR;
+#endif
+
+/** @brief  */
+#ifndef HAVE_ENUM_TBSS_ACTION
+#define HAVE_ENUM_TBSS_ACTION
+typedef enum TBSS_ACTION
+{
+   DO_BALLAST=0, /*  | */
+   CLOSE_VENT=1, /*  | */
+   DO_HPA_BLOW=2, /*  | */
+   STOP_HPA_BLOW=3, /*  | */
+   BUOYANCY_ADJUSTMENT=4, /*  | */
+   TRIM_ADJUSTMENT=5, /*  | */
+   STOP_ADJUSTMENT=6, /*  | */
+   TBSS_ACTION_ENUM_END=7, /*  | */
+} TBSS_ACTION;
+#endif
+
+/** @brief  */
+#ifndef HAVE_ENUM_VBT_ACTION
+#define HAVE_ENUM_VBT_ACTION
+typedef enum VBT_ACTION
+{
+   PUMP_IN=0, /*  | */
+   PUMP_OUT=1, /*  | */
+   BOW_UP=2, /*  | */
+   BOW_DOWN=3, /*  | */
+   VBT_ACTION_ENUM_END=4, /*  | */
+} VBT_ACTION;
+#endif
+
 // MAVLINK VERSION
 
 #ifndef MAVLINK_VERSION
@@ -99,18 +167,26 @@ typedef enum COMPONENT_HEALTH
 #endif
 
 // MESSAGE DEFINITIONS
+#include "./mavlink_msg_tbss_data.h"
 #include "./mavlink_msg_overview_data.h"
 #include "./mavlink_msg_health_status_data.h"
 #include "./mavlink_msg_semi_auto_data.h"
 #include "./mavlink_msg_propulsion_status.h"
+#include "./mavlink_msg_fin_angle.h"
+#include "./mavlink_msg_hydraulic_status.h"
+// Standard common-dialect pressure messages used by the XL300 HSS screen.
+#include "../common/mavlink_msg_scaled_pressure.h"
+#include "../common/mavlink_msg_scaled_pressure2.h"
 
-// base include
+// Include the full MAVLink common dialect as the base so standard ROC messages
+// (COMMAND_LONG, COMMAND_ACK, FTP, mission commands, etc.) coexist with XL300 messages.
 #include "../minimal/minimal.h"
+#include "../common/common.h"
 
 
 #if MAVLINK_XL300_XML_HASH == MAVLINK_PRIMARY_XML_HASH
-# define MAVLINK_MESSAGE_INFO {MAVLINK_MESSAGE_INFO_HEARTBEAT, MAVLINK_MESSAGE_INFO_PROTOCOL_VERSION, MAVLINK_MESSAGE_INFO_OVERVIEW_DATA, MAVLINK_MESSAGE_INFO_HEALTH_STATUS_DATA, MAVLINK_MESSAGE_INFO_SEMI_AUTO_DATA, MAVLINK_MESSAGE_INFO_PROPULSION_STATUS}
-# define MAVLINK_MESSAGE_NAMES {{ "HEALTH_STATUS_DATA", 50152 }, { "HEARTBEAT", 0 }, { "OVERVIEW_DATA", 50151 }, { "PROPULSION_STATUS", 50154 }, { "PROTOCOL_VERSION", 300 }, { "SEMI_AUTO_DATA", 50153 }}
+# define MAVLINK_MESSAGE_INFO {MAVLINK_MESSAGE_INFO_HEARTBEAT, MAVLINK_MESSAGE_INFO_TBSS_DATA, MAVLINK_MESSAGE_INFO_OVERVIEW_DATA, MAVLINK_MESSAGE_INFO_HEALTH_STATUS_DATA, MAVLINK_MESSAGE_INFO_SEMI_AUTO_DATA, MAVLINK_MESSAGE_INFO_PROPULSION_STATUS, MAVLINK_MESSAGE_INFO_FIN_ANGLE, MAVLINK_MESSAGE_INFO_HYDRAULIC_STATUS}
+# define MAVLINK_MESSAGE_NAMES {{ "FIN_ANGLE", 50155 }, { "HEALTH_STATUS_DATA", 50152 }, { "HEARTBEAT", 0 }, { "HYDRAULIC_STATUS", 50156 }, { "OVERVIEW_DATA", 50151 }, { "PROPULSION_STATUS", 50154 }, { "SEMI_AUTO_DATA", 50153 }, { "TBSS_DATA", 181 }}
 # if MAVLINK_COMMAND_24BIT
 #  include "../mavlink_get_info.h"
 # endif

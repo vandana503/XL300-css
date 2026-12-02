@@ -9,7 +9,7 @@ param(
   [int]$Port = 8098,
   [switch]$NoCss,
   [int]$Segment = 13,
-  [string]$Image = "ghcr.io/lnt-pes-ums/xl300-sdk:3.12.0-1"
+  [string]$Image = "ghcr.io/lnt-pes-ums/xl300-sdk:3.10.1-1"
 )
 $root = (Resolve-Path (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "..\..")).Path
 $build = "set -o pipefail; cmake -S /src -B /b -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build /b -j`$(nproc) --target css css_tester 2>&1 | grep -E 'error|Error'; [ `${PIPESTATUS[0]} -eq 0 ] || { echo 'build failed'; exit 1; };"
